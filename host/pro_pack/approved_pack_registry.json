@@ -1,0 +1,77 @@
+{
+  "registry_version": "v1",
+  "entries": [
+    {
+      "pack_id": "academic_cs_ml_v2",
+      "source_type": "curated_open_v2",
+      "profile": "academic_strict",
+      "scope_type": "academic",
+      "scope_id": "cs_ml",
+      "patch_version": "v1",
+      "src_lang": "en",
+      "tgt_lang": "zh-cn",
+      "db_sha256": "9e39c954d2e71f7d85a97472a5745633f9d0e18ea25698d9c9dab4384d19e34c",
+      "manifest_sha256": "0cea0a97f7ae72e871a00d515335b7f2724f8bdc646baf2c05f66213df991826",
+      "license_status": "approved_mit_open",
+      "required_attribution": "LingoPulse Original Curated CS/AI/ML Glossary v1 (MIT License)",
+      "allowed_modes": [
+        "shadow",
+        "active"
+      ]
+    },
+    {
+      "pack_id": "tech_dev_v2",
+      "source_type": "curated_open_v2",
+      "profile": "tech_dev",
+      "scope_type": "tech",
+      "scope_id": "tech_dev",
+      "patch_version": "v1",
+      "src_lang": "en",
+      "tgt_lang": "zh-cn",
+      "db_sha256": "853bce8ec360d7c844eb4aca0d4c3c1691987c594aaa0ecb5a04df048dd0cc0b",
+      "manifest_sha256": "3d9e56812e5075346d3f9bce27ff7a710ba8b868f739a82a2e29e29368926a1f",
+      "license_status": "approved_mit_open",
+      "required_attribution": "LingoPulse Original Curated Tech/Dev Glossary v1 (MIT License)",
+      "allowed_modes": [
+        "shadow",
+        "active"
+      ]
+    },
+    {
+      "pack_id": "academic_cs_ml_v2_exp",
+      "source_type": "curated_open_v2",
+      "profile": "academic_strict",
+      "scope_type": "academic",
+      "scope_id": "cs_ml",
+      "patch_version": "v2",
+      "src_lang": "en",
+      "tgt_lang": "zh-cn",
+      "db_sha256": "a86b931a31a683e6afcf54f26159342d23f4f9eb39a5168799dc4ee4ec4ff997",
+      "manifest_sha256": "5aaabf5b5b06d9afbfee193d39b03408cece65417676db273b6ff2162a98befc",
+      "license_status": "approved_mit_open",
+      "required_attribution": "LingoPulse Original Curated CS/AI/ML Glossary v2 (MIT License)",
+      "allowed_modes": [
+        "shadow",
+        "active"
+      ]
+    },
+    {
+      "pack_id": "tech_dev_v2_soft",
+      "source_type": "curated_open_v2",
+      "profile": "tech_dev",
+      "scope_type": "tech",
+      "scope_id": "tech_dev",
+      "patch_version": "v2",
+      "src_lang": "en",
+      "tgt_lang": "zh-cn",
+      "db_sha256": "18c629726fa3ddbf7de977c0b6be23233ece6cb08ea6c618c148be2a294d6bc0",
+      "manifest_sha256": "49b4c419627feaa88c449503f67fe9d4e7a56201b03bd3497e02bb044d9ae0f8",
+      "license_status": "approved_mit_open",
+      "required_attribution": "LingoPulse Original Curated Tech/Dev Soft-Glossary v2 (MIT License)",
+      "allowed_modes": [
+        "shadow",
+        "active"
+      ]
+    }
+  ]
+}

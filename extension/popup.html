@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <title>灵译 · LingoPulse</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-state="ready">
+<div class="aui-popup">
+  <!-- 1. App Shell Flat 顶栏 -->
+  <header class="topbar">
+    <div class="brand-left">
+      <div class="mark" aria-hidden="true">灵</div>
+      <div class="brand-copy">
+        <span class="title-txt">灵译</span>
+        <span class="brand-en" hidden>LingoPulse</span>
+        <span id="site" class="site-txt">读取页面中…</span>
+      </div>
+    </div>
+    <span class="status-tag">
+      <i class="status-dot"></i>
+      <span id="live">已就绪</span>
+    </span>
+  </header>
+
+  <main class="shell-body">
+    <!-- 2. Segmented Control 丝滑滑动页签 -->
+    <div id="seg" class="aui-seg" data-tab="page" role="tablist" aria-label="功能视图">
+      <span class="aui-seg-pill" aria-hidden="true"></span>
+      <button id="tabPage" class="aui-seg-btn" type="button" role="tab" aria-selected="true" data-active="true">网页与译图</button>
+      <button id="tabVoice" class="aui-seg-btn" type="button" role="tab" aria-selected="false" data-active="false">听译与字幕</button>
+    </div>
+
+    <!-- 页签 A：网页与译图 -->
+    <section id="panePage" class="pane" aria-label="网页与译图">
+      <div class="section-cap">工具</div>
+      <div class="tool-list">
+        <button id="quickPick" class="aui-tool-row" type="button" title="框选页面任意区域进行图片文字翻译">
+          <span class="tool-left">
+            <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 6V4a1.5 1.5 0 0 1 1.5-1.5h2M12 2.5h2A1.5 1.5 0 0 1 15.5 4v2M15.5 12v2a1.5 1.5 0 0 1-1.5 1.5h-2M6 15.5H4A1.5 1.5 0 0 1 2.5 14v-2"/><circle cx="9" cy="9" r="1.8"/></svg>
+            <span class="tool-name">框选译图</span>
+          </span>
+          <span class="aui-kbd">OCR</span>
+        </button>
+
+        <button id="actRetranslate" class="aui-tool-row" type="button" title="清空当前页面译文并重新扫描">
+          <span class="tool-left">
+            <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9a6 6 0 0 1 10.3-4.2L15 6.5M15 3v3.5h-3.5M15 9a6 6 0 0 1-10.3 4.2L3 11.5M3 15v-3.5h3.5"/></svg>
+            <span class="tool-name">重新扫描当前页</span>
+          </span>
+          <span class="aui-kbd">⌘R</span>
+        </button>
+      </div>
+
+      <!-- Switch 开关组 -->
+      <div class="card-group rail-card">
+        <label class="aui-sw-row" for="dual">
+          <span class="sw-copy">
+            <span class="sw-title">网页保留原文对照</span>
+            <span class="sw-desc">在中文译文下方轻柔显示原文</span>
+          </span>
+          <input type="checkbox" id="dual" class="aui-sw-input">
+          <span class="aui-sw" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <!-- Model Cascade 真实三层本地路由 -->
+      <div class="card-group cascade-card" aria-label="本地三层路由">
+        <div class="cascade-head">
+          <span class="cascade-title">本地三层路由 · Model Cascade</span>
+          <span id="cascadeMeta" class="tabular">纯本地</span>
+        </div>
+        <div class="cascade-rows">
+          <div class="cascade-row">
+            <span class="mc-label">L0 词库</span>
+            <div class="mc-grid" id="mcL0"></div>
+            <span class="mc-val tabular" id="mcL0Val">待命</span>
+          </div>
+          <div class="cascade-row">
+            <span class="mc-label">SlangPro</span>
+            <div class="mc-grid" id="mcL2"></div>
+            <span class="mc-val tabular" id="mcL2Val">待命</span>
+          </div>
+          <div class="cascade-row">
+            <span class="mc-label">RapidOCR</span>
+            <div class="mc-grid" id="mcOcr"></div>
+            <span class="mc-val tabular" id="mcOcrVal">CPU</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 页签 B：听译与字幕（零黑板预览） -->
+    <section id="paneVoice" class="pane hidden" aria-label="听译与字幕">
+      <div id="voiceBox" class="card-group rail-card voice-card">
+        <div class="voice-top">
+          <div class="voice-info">
+            <div id="waveBars" class="wave-bars" aria-hidden="true"></div>
+            <div class="voice-copy">
+              <div class="voice-title">直播语音听译</div>
+              <div id="voiceHint" class="voice-sub">未点击前绝不捕获音轨</div>
+            </div>
+          </div>
+          <button id="fallback" class="voice-btn" type="button">开始听译</button>
+        </div>
+        <div class="voice-meta tabular">
+          <span>VAD → Whisper Turbo → SlangPro</span>
+          <span id="voiceLatency">待命</span>
+        </div>
+      </div>
+
+      <!-- 主播语种快捷切换 -->
+      <div class="card-group lang-card" aria-label="主播语种">
+        <div class="lang-head">
+          <span class="ctrl-label">主播语种</span>
+          <span id="voiceLangHint" class="lang-sub">自动识别</span>
+        </div>
+        <div id="voiceLangGroup" class="lang-grid" role="group" aria-label="选择主播语种">
+          <button type="button" class="aui-lang-btn" data-lang="auto" data-on="true">自动</button>
+          <button type="button" class="aui-lang-btn" data-lang="en">英</button>
+          <button type="button" class="aui-lang-btn" data-lang="ja">日</button>
+          <button type="button" class="aui-lang-btn" data-lang="ko">韩</button>
+          <button type="button" class="aui-lang-btn" data-lang="de">德</button>
+          <button type="button" class="aui-lang-btn" data-lang="ru">俄</button>
+          <button type="button" class="aui-lang-btn" data-lang="fr">法</button>
+          <button type="button" class="aui-lang-btn" data-lang="es">西</button>
+        </div>
+      </div>
+
+      <!-- 无黑板字幕控制托盘 -->
+      <div class="card-group sub-card">
+        <div class="sub-row">
+          <span class="ctrl-label">透明字幕字号</span>
+          <div class="aui-tray">
+            <button id="szDec" class="aui-tray-btn" type="button" aria-label="缩小字幕">A−</button>
+            <span id="px" class="sz-val tabular">32px</span>
+            <button id="szInc" class="aui-tray-btn" type="button" aria-label="放大字幕">A+</button>
+          </div>
+        </div>
+        <div class="sub-row">
+          <div class="aui-tray" role="group" aria-label="字幕显示模式">
+            <button id="tgBi" class="aui-tray-btn" type="button" data-on="true">双语</button>
+            <button id="tgZh" class="aui-tray-btn" type="button" data-on="false">仅中文</button>
+          </div>
+          <div class="sub-actions">
+            <button id="btnLock" class="aui-tray-btn bordered" type="button" data-on="false">锁定</button>
+            <button id="reset" class="aui-tray-btn bordered" type="button" title="将字幕重置回画面底部居中">居中</button>
+            <button id="preview" class="aui-tray-btn bordered accent" type="button" title="在当前页面弹出可拖动的透明字幕预览">页内预览</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <p id="status" role="status"></p>
+  </main>
+
+  <!-- 底栏微提示 -->
+  <footer class="footbar">
+    <span>LingoPulse <span id="version">v2.0.0</span> · 纯本地运行</span>
+    <span id="footHint">按 Esc 随时取消框选</span>
+  </footer>
+</div>
+<script src="popup.js"></script>
+</body>
+</html>

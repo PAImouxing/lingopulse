@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "repo": "PAImouxing/lingopulse",
+  "releaseTag": "2026.12.30",
+  "releaseBase": "https://github.com/PAImouxing/lingopulse/releases/download/2026.12.30",
+  "extensionId": "fllaonihkhclnjkiafgjihkkjppennbp",
+  "llama": {
+    "tag": "b13705",
+    "baseUrl": "https://github.com/ggml-org/llama.cpp/releases/download/b13705",
+    "backends": {
+      "cuda13": [
+        {
+          "name": "llama-b13705-bin-win-cuda-13.5-x64.zip",
+          "size": 229816461,
+          "sha256": "f17c8a99a1fa9eb8c44ec229f6a1b7ef2c19ddb7ac43251acc5cc9f139ee1b27"
+        },
+        {
+          "name": "cudart-llama-bin-win-cuda-13.5-x64.zip",
+          "size": 426314199,
+          "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"
+        }
+      ],
+      "cuda12": [
+        {
+          "name": "llama-b13705-bin-win-cuda-12.4-x64.zip",
+          "size": 392402954,
+          "sha256": "05656d26643f2cd6d0865613faf826202463ee5fb565967ed6150189d987874f"
+        },
+        {
+          "name": "cudart-llama-bin-win-cuda-12.4-x64.zip",
+          "size": 391443627,
+          "sha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6"
+        }
+      ],
+      "vulkan": [
+        {
+          "name": "llama-b13705-bin-win-vulkan-x64.zip",
+          "size": 31191571,
+          "sha256": "5e8fbb95829dffbd599ed543f34ea520a95ac24cb42081ec3526b785ce387b73"
+        }
+      ],
+      "cpu": [
+        {
+          "name": "llama-b13705-bin-win-cpu-x64.zip",
+          "size": 27791932,
+          "sha256": "e22b3086758fb63226ac850f2e64de38128ec833290147c8cc0d4c27d11c3826"
+        }
+      ]
+    }
+  },
+  "packages": {
+    "translation": {
+      "asset": "translation.zip",
+      "target": "models",
+      "requiredFiles": [
+        "models/translation-q4_k_m.gguf"
+      ],
+      "size": 1133105203,
+      "sha256": "fefd6ddeabd2a891ad37555ca2e2b634e3abcd875fe695df75b39357a85084c2",
+      "modelSha256": "634ad319fbf1b011f0e909d66a53d67c9d29b3cd1deee89884361a12ec4fbb21"
+    },
+    "phrases": {
+      "asset": "phrases.zip",
+      "target": "models",
+      "requiredFiles": [
+        "models/phrases.sqlite",
+        "models/phrases.tsv"
+      ],
+      "entries": 4015,
+      "size": 229059,
+      "sha256": "51c139d7717308e5e58153286f9beadfa9829f93db126e63e5de16befe2b303a"
+    },
+    "ocrDefault": {
+      "asset": "ocr-default.zip",
+      "target": "models/rapidocr",
+      "requiredFiles": [
+        "models/rapidocr/ppocrv6_small/PP-OCRv6_det_small.onnx",
+        "models/rapidocr/ppocrv6_small/PP-OCRv6_rec_small.onnx",
+        "models/rapidocr/ppocrv6_small/ch_ppocr_mobile_v2.0_cls_mobile.onnx"
+      ],
+      "size": 27103618,
+      "sha256": "3d8629e435cc92660d9938cc5d51bfd0e4afc2932d5d025d421cf3d6e47cad10"
+    },
+    "ocrKorean": {
+      "asset": "ocr-korean.zip",
+      "target": "models/rapidocr",
+      "requiredFiles": [
+        "models/rapidocr/ppocrv5_korean/ch_PP-OCRv5_det_mobile.onnx",
+        "models/rapidocr/ppocrv5_korean/korean_PP-OCRv5_rec_mobile.onnx",
+        "models/rapidocr/ppocrv5_korean/ch_ppocr_mobile_v2.0_cls_mobile.onnx"
+      ],
+      "size": 13374796,
+      "sha256": "0c74911a4262e9c74261fc810c6a47c309f9cdd2886634a4079a0e726a0c8ddd"
+    },
+    "sensevoice": {
+      "asset": "sensevoice-int8.zip",
+      "target": "models/sensevoice-int8",
+      "requiredFiles": [
+        "models/sensevoice-int8/model.int8.onnx",
+        "models/sensevoice-int8/tokens.txt"
+      ],
+      "size": 160305182,
+      "sha256": "fbf997784e7211cd7dc22f7389eeff3c5e9da02c46fdcfb0b247664d0dc60b48"
+    }
+  },
+  "whisper": {
+    "repo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+    "revision": "0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf",
+    "target": "models/whisper-turbo-ct2",
+    "modelSha256": "e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da",
+    "modelSize": 1617884929,
+    "files": [
+      "config.json",
+      "model.bin",
+      "preprocessor_config.json",
+      "tokenizer.json",
+      "vocabulary.json"
+    ]
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "manifest_version": 3,
+  "name": "灵译 · LingoPulse",
+  "version": "3.2.0",
+  "minimum_chrome_version": "138",
+  "description": "本地优先的网页、图片与语音实时翻译扩展。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA03BTyOqlChQC1wf4GiaNgc8jOpk8agNe8bC2FgBZdOC+7iCihe2fH9Q33ef+fIpx9pNxWlnctS/5MPWx2whZ0bxtO6iMRT6Wi9jBafbt0uHBpXztDUSbBz8UN1BcIMqHN83PesRWQl541RuOYA7rmGkjG9LxEx59nvqSZgRD9Xl1Z1p50Nl+wzOA3vxWMTs10qG66rpjyByOfDrFUkaGkz8Se/Ty+6PIY0pVoTilz+vbihhHf5aGcsc5wFdJSe37hSk46fHNrJc3qsl4ev/JS0aHho0txqvNJCXBTELwauV6mO3Gb3GS59l74RycNce4qAp4Tmf6YaN0SPg+E1awpQIDAQAB",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "tabCapture",
+    "offscreen",
+    "nativeMessaging",
+    "scripting"
+  ],
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/*",
+        "http://*/*"
+      ],
+      "run_at": "document_start",
+      "js": [
+        "warm-posts.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://*/*",
+        "http://*/*"
+      ],
+      "all_frames": true,
+      "js": [
+        "lab-flags.js",
+        "phrases.js",
+        "vendor/social-zh.js",
+        "ui-labels.js",
+        "entity-guard.js",
+        "disambig.js",
+        "content.js",
+        "images.js",
+        "auto.js"
+      ]
+    }
+  ],
+  "host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

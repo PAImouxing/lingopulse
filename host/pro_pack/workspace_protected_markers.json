@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "purpose": "fail_closed_path_denylist_only_never_imported_or_accessed",
+  "markers": [
+    "local-private-excluded"
+  ]
+}

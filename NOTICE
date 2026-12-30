@@ -1,0 +1,22 @@
+LingoPulse (灵译)
+Copyright (c) 2026 PAImouxing
+
+Original LingoPulse source code and bundled domain glossary packs are licensed under the MIT License (see LICENSE).
+
+---
+Tencent HY-MT1.5 Notice (required by Section 3(d) of LICENSE-HY-MT1.5.txt):
+
+Tencent HY is licensed under the Tencent HY Community License Agreement, Copyright © 2025 Tencent. All Rights Reserved. The trademark rights of “Tencent HY” are owned by Tencent or its affiliate.
+
+Modification notice (Section 3(b)):
+The distributed translation weight file `translation-q4_k_m.gguf` (packaged in `translation.zip`) is a modified, fine-tuned, and Q4_K_M quantized derivative of Tencent HY-MT1.5-1.8B.
+
+Provider and non-affiliation disclosure (Section 3(e)):
+LingoPulse is independently provided by PAImouxing. Tencent is not affiliated with, associated with, sponsoring, or endorsing LingoPulse.
+
+Territory restriction:
+The Tencent HY Community License Agreement does NOT apply in the European Union, the United Kingdom, and South Korea.
+
+---
+SenseVoiceSmall Attribution:
+SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group.

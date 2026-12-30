@@ -1,0 +1,4 @@
+sherpa-onnx==2.0.4
+faster-whisper==1.2.1
+ctranslate2==4.9.4
+huggingface-hub==2.8.0

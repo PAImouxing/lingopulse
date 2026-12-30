@@ -1,0 +1,75 @@
+# Installed runtime
+/.venv/
+/venv/
+/bin/
+/models/
+/corpus/
+/logs/
+/tmp/
+/dist/
+/build/
+
+# Generated host configuration
+/host/DragonLabHost.exe
+/host/config.defaults.json
+/host/host.lab.json
+/host/lab-extension-id.json
+
+# Local settings and installation state
+*.local.json
+/install-state.json
+.env
+.env.*
+
+# Model weights and databases
+*.gguf
+*.onnx
+*.safetensors
+*.pt
+*.pth
+*.bin
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+
+# Build and package artifacts
+*.exe
+*.dll
+*.pdb
+*.so
+*.dylib
+*.zip
+*.tar.gz
+*.part
+*.bak
+*.log
+
+# Private data
+seeds_clean.jsonl
+*.pem
+*.pfx
+*.key
+
+# Media and captures
+*.mp4
+*.mkv
+*.webm
+*.wav
+*.mp3
+
+# Development caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
+target/
+
+# Editor and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Bundled MIT optional domain glossary packs
+!/host/pro_pack/packs/*/knowledge.sqlite

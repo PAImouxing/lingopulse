@@ -1,0 +1,9 @@
+{
+  "name": "local.dragon.lab",
+  "description": "LingoPulse native messaging host",
+  "path": "host/DragonLabHost.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://fllaonihkhclnjkiafgjihkkjppennbp/"
+  ]
+}
