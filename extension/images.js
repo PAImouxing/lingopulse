@@ -73,7 +73,42 @@ function pump(){
    process(img,item.rev,item.enteredAt).catch(()=>{}).finally(()=>{active--;pump()})
  }
 }
-const tracked=new Map(),trackedByJob=new Map()
+const tracked=new Map(),trackedByJob=new Map(),manualEntries=new WeakMap()
+function snapshotImgStyle(img){
+ return {
+   prev:img.style.getPropertyValue('content'),
+   priority:img.style.getPropertyPriority('content'),
+   prevOpacity:img.style.getPropertyValue('opacity'),
+   prevOpacityPrio:img.style.getPropertyPriority('opacity'),
+   forcedOpacity:false
+ }
+}
+function restoreImgStyle(img,entry){
+ if(!entry||!img)return
+ if(entry.css&&img.style.getPropertyValue('content')===entry.css){
+   if(entry.prev)img.style.setProperty('content',entry.prev,entry.priority)
+   else img.style.removeProperty('content')
+ }
+ if(entry.forcedOpacity){
+   if(entry.prevOpacity)img.style.setProperty('opacity',entry.prevOpacity,entry.prevOpacityPrio)
+   else img.style.removeProperty('opacity')
+   entry.forcedOpacity=false
+ }
+ entry.showingTranslated=false
+}
+function applyImgStyle(img,entry,overlayUrl){
+ img.style.setProperty('content','url("'+overlayUrl+'")','important')
+ entry.css=img.style.getPropertyValue('content')
+ try{
+   const op=parseFloat(getComputedStyle(img).opacity)
+   if(op<0.05){
+     img.style.setProperty('opacity','1','important')
+     entry.forcedOpacity=true
+   }
+ }catch{}
+ entry.overlayUrl=overlayUrl
+ entry.showingTranslated=true
+}
 function releaseEntry(img,entry,removeCss=false){
  if(!entry)return
  if(trackedByJob.get(entry.traceId)?.entry===entry)trackedByJob.delete(entry.traceId)
@@ -82,15 +117,43 @@ function releaseEntry(img,entry,removeCss=false){
    if(removeCss)entry.remove()
  }
 }
+function isUiProtectedImg(img){
+ return !!img.closest('button,[role=button][aria-haspopup],.avatar,[class*=avatar i],[class*=emoji i],[class*=badge i],[data-testid*=avatar i],[data-dragon]')||/\b(avatar|badge|favicon|emoji|icon|emote)\b/i.test((img.className||'')+' '+(img.alt||''))
+}
+function isHiddenOpacityImg(img){
+ try{
+   const cs=getComputedStyle(img)
+   if(cs.display==='none'||cs.visibility==='hidden')return true
+   const op=parseFloat(cs.opacity)
+   if(!(op<0.05))return false
+   if(img.closest('[data-testid="tweetPhoto"]'))return false
+   const parent=img.parentElement
+   if(parent&&/url\(/i.test(getComputedStyle(parent).backgroundImage||''))return false
+   const prev=img.previousElementSibling
+   if(prev&&/url\(/i.test(getComputedStyle(prev).backgroundImage||''))return false
+   return true
+ }catch{return false}
+}
+function hoverEligible(img){
+ if(!img||img.nodeName!=='IMG'||!img.isConnected)return false
+ if(!img.complete||img.naturalWidth<120||img.naturalHeight<80)return false
+ const r=img.getBoundingClientRect()
+ if(r.width<120||r.height<80)return false
+ if(r.right<=0||r.bottom<=0||r.left>=innerWidth||r.top>=innerHeight)return false
+ if(isUiProtectedImg(img)||isHiddenOpacityImg(img))return false
+ return true
+}
 async function paintOverlay(img,entry,rev,key,overlayUrl){
  if(!overlayUrl||!overlayUrl.startsWith('data:image/svg+xml;charset=utf-8,'))return false
- if(!eligible(img)||rev!==revision||tracked.get(img)!==entry||!img.isConnected||(img.currentSrc||img.src)!==key)return false
+ const isManual=!!entry.manual
+ const validOwner=isManual?(manualEntries.get(img)===entry&&hoverEligible(img)):(eligible(img)&&rev===revision&&tracked.get(img)===entry)
+ if(!validOwner||!img.isConnected||(img.currentSrc||img.src)!==key)return false
  const decoded=new Image()
  decoded.src=overlayUrl
  await decoded.decode()
- if(!decoded.naturalWidth||rev!==revision||tracked.get(img)!==entry||!img.isConnected||(img.currentSrc||img.src)!==key)return false
- img.style.setProperty('content','url("'+overlayUrl+'")','important')
- entry.css=img.style.getPropertyValue('content')
+ const stillValid=isManual?(manualEntries.get(img)===entry):(rev===revision&&tracked.get(img)===entry)
+ if(!decoded.naturalWidth||!stillValid||!img.isConnected||(img.currentSrc||img.src)!==key)return false
+ applyImgStyle(img,entry,overlayUrl)
  return true
 }
 function ensurePickStyle(){
@@ -102,9 +165,11 @@ function ensurePickStyle(){
 [data-dragon="ocr-card"] button:active{transform:scale(0.95)!important}
 [data-dragon="ocr-card"] ::-webkit-scrollbar{width:6px}
 [data-dragon="ocr-card"] ::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.16);border-radius:3px}
+[data-dragon="img-hover-btn"]:hover{background:rgba(28,32,40,0.96)!important;border-color:rgba(255,255,255,0.28)!important}
+[data-dragon="img-hover-btn"]:active{transform:scale(0.95)!important}
 @keyframes lp-shimmer{0%{opacity:.45}50%{opacity:.9}100%{opacity:.45}}
 @media(prefers-reduced-motion:reduce){
- [data-dragon="ocr-card"],[data-dragon="ocr-card"] button,[data-dragon="ocr-hint"]{transition-duration:1ms!important;animation:none!important}
+ [data-dragon="ocr-card"],[data-dragon="ocr-card"] button,[data-dragon="ocr-hint"],[data-dragon="img-hover-btn"]{transition-duration:1ms!important;animation:none!important}
 }
 `
  ;(document.head||document.documentElement)?.append(st)
@@ -210,18 +275,15 @@ async function process(img,rev,viewportEnteredAt){
    sourceType:srcType(key),
  })
  if(!key||rr)return
- const prev=img.style.getPropertyValue('content'),priority=img.style.getPropertyPriority('content')
+ const snap=snapshotImgStyle(img)
  const tStart=performance.now()
- const entry={key,rev,traceId:'img-'+Math.random().toString(36).slice(2,10),state:'loading',viewportEnteredAt:tEnter,firstPaintAt:null,finalPaintAt:null,startedAt:tStart,remove(){
+ const entry={...snap,key,rev,traceId:'img-'+Math.random().toString(36).slice(2,10),state:'loading',showingTranslated:false,overlayUrl:'',viewportEnteredAt:tEnter,firstPaintAt:null,finalPaintAt:null,startedAt:tStart,remove(){
    trackedByJob.delete(entry.traceId)
    if(typeof chrome!=='undefined'&&chrome.runtime?.sendMessage){
      chrome.runtime.sendMessage({op:'cancelOcr',regionKey:'img:'+entry.traceId}).catch(()=>{})
      chrome.runtime.sendMessage({op:'cancelLive',traceId:entry.traceId}).catch(()=>{})
    }
-   if(entry.css&&img.style.getPropertyValue('content')===entry.css){
-     if(prev)img.style.setProperty('content',prev,priority)
-     else img.style.removeProperty('content')
-   }
+   restoreImgStyle(img,entry)
  }}
  tracked.set(img,entry)
  trackedByJob.set(entry.traceId,{img,entry,rev,key})
@@ -260,6 +322,7 @@ async function process(img,rev,viewportEnteredAt){
    if(painted){
      entry.state='painted'
      entry.finalPaintAt=performance.now()
+     if(hoverImg===img)syncHoverBtnState(img)
      if(entry.firstPaintAt===null)entry.firstPaintAt=entry.finalPaintAt
      const firstFromVp=Math.round(entry.firstPaintAt-entry.viewportEnteredAt)
      const finalFromVp=Math.round(entry.finalPaintAt-entry.viewportEnteredAt)
@@ -378,7 +441,399 @@ function apply(cfg){
  })
  changes.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['src','srcset']})
 }
+function wireResultCard(node,result,emptyMsg){
+ node._dot.style.animation='none'
+ if(!result?.value){
+   node._dot.style.background='#FB7185'
+   node._body.style.color='#FB7185'
+   node._body.textContent=result?.error||emptyMsg
+   node._copy.hidden=true
+   node._toggle.hidden=true
+   return
+ }
+ node._dot.style.background='#34D399'
+ node._body.style.color='#F2F4F8'
+ node._body.textContent=result.value
+ node._copy.hidden=false
+ let showingRaw=false
+ if(result.raw&&result.raw.trim()&&result.raw.trim()!==result.value.trim()){
+   node._toggle.hidden=false
+   node._toggle.textContent='原文'
+   node._toggle.onclick=()=>{
+     showingRaw=!showingRaw
+     node._body.textContent=showingRaw?result.raw:result.value
+     node._toggle.textContent=showingRaw?'译文':'原文'
+   }
+ }else{
+   node._toggle.hidden=true
+ }
+ let copyTimer=0
+ node._copy.onclick=async()=>{
+   try{
+     await navigator.clipboard.writeText(showingRaw&&result.raw?result.raw:result.value)
+     node._copy.textContent='已复制'
+     node._copy.style.color='#34D399'
+     node._copy.style.borderColor='rgba(52,211,153,0.34)'
+     clearTimeout(copyTimer)
+     copyTimer=setTimeout(()=>{
+       node._copy.textContent='复制'
+       node._copy.style.color='#F2F4F8'
+       node._copy.style.borderColor='rgba(255,255,255,0.10)'
+     },1400)
+   }catch{}
+ }
+}
+function createFloatingCard(titleText){
+ const node=box(titleText)
+ node.style.cssText+=';position:fixed!important;right:20px;bottom:20px;margin:0;width:min(440px,calc(100vw - 40px));max-height:60vh;z-index:2147483647'
+ const dismiss=()=>{window.removeEventListener('keydown',onEsc,true);node.remove()}
+ const onEsc=ev=>{if(ev.key==='Escape'){ev.stopPropagation();dismiss()}}
+ node._close.onclick=dismiss
+ window.addEventListener('keydown',onEsc,true)
+ ;(document.fullscreenElement||document.documentElement).append(node)
+ return node
+}
+function showResultCard(titleText,result){
+ for(const old of document.querySelectorAll('[data-dragon="ocr-card"]'))old.remove()
+ const node=createFloatingCard(titleText)
+ wireResultCard(node,result,'未能从图片中识别到清晰文字')
+ return node
+}
+let hoverBtn=null,hoverDot=null,hoverLabel=null,hoverImg=null,hoverHideTimer=0,hoverRepositionRaf=0,hoverInsideBtn=false
+function getActiveImgEntry(img){
+ if(!img)return null
+ const key=img.currentSrc||img.src
+ const m=manualEntries.get(img)
+ if(m){
+   if(m.key===key)return m
+   restoreImgStyle(img,m)
+   trackedByJob.delete(m.traceId)
+   manualEntries.delete(img)
+ }
+ const a=tracked.get(img)
+ if(a&&a.key===key)return a
+ return null
+}
+function ensureHoverBtn(){
+ if(hoverBtn&&hoverBtn.isConnected)return hoverBtn
+ ensurePickStyle()
+ const btn=document.createElement('button')
+ btn.type='button'
+ btn.dataset.dragon='img-hover-btn'
+ btn.translate=false
+ btn.style.cssText=[
+   'all:initial',
+   'position:fixed!important',
+   'z-index:2147483646',
+   'display:inline-flex!important',
+   'align-items:center',
+   'gap:5px',
+   'height:26px',
+   'padding:0 10px',
+   'border-radius:999px',
+   'background:rgba(18,20,24,0.86)',
+   'backdrop-filter:blur(12px) saturate(160%)',
+   '-webkit-backdrop-filter:blur(12px) saturate(160%)',
+   'border:1px solid rgba(255,255,255,0.16)',
+   'box-shadow:inset 0 1px 0 rgba(255,255,255,0.08),0 4px 14px rgba(0,0,0,0.40)',
+   'color:#F2F4F8',
+   'font:550 12px/1 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif',
+   '-webkit-font-smoothing:antialiased',
+   'cursor:pointer',
+   'user-select:none',
+   'white-space:nowrap',
+   'opacity:0',
+   'pointer-events:none',
+   'transition:opacity 140ms ease,background-color 140ms ease,border-color 140ms ease,transform 120ms ease'
+ ].join(';')
+ const dot=document.createElement('span')
+ dot.style.cssText='width:6px;height:6px;border-radius:50%;background:#34D399;flex:none'
+ const label=document.createElement('span')
+ label.textContent='译图'
+ btn.append(dot,label)
+ btn.addEventListener('pointerenter',()=>{hoverInsideBtn=true;if(hoverHideTimer){clearTimeout(hoverHideTimer);hoverHideTimer=0}})
+ btn.addEventListener('pointerleave',()=>{hoverInsideBtn=false;scheduleHideHover()})
+ btn.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation()})
+ btn.addEventListener('click',e=>{
+   e.preventDefault();e.stopPropagation()
+   if(hoverImg)handleHoverClick(hoverImg)
+ })
+ ;(document.fullscreenElement||document.documentElement).append(btn)
+ hoverBtn=btn;hoverDot=dot;hoverLabel=label
+ return btn
+}
+function syncHoverBtnState(img){
+ if(!hoverBtn||!img)return
+ const entry=getActiveImgEntry(img)
+ hoverDot.style.animation='none'
+ hoverBtn.removeAttribute('aria-busy')
+ if(entry?.state==='loading'){
+   hoverDot.style.background='#FBBF24'
+   hoverDot.style.animation='lp-shimmer 1.1s ease-in-out infinite'
+   hoverLabel.textContent='翻译中…'
+   hoverBtn.title='正在识别并翻译图片文字'
+   hoverBtn.setAttribute('aria-busy','true')
+   hoverBtn.dataset.state='loading'
+ }else if(entry?.overlayUrl&&entry.showingTranslated){
+   hoverDot.style.background='#60A5FA'
+   hoverLabel.textContent='原图'
+   hoverBtn.title='切换回原图'
+   hoverBtn.dataset.state='translated'
+ }else if(entry?.overlayUrl&&!entry.showingTranslated){
+   hoverDot.style.background='#34D399'
+   hoverLabel.textContent='译图'
+   hoverBtn.title='切换为图片译文'
+   hoverBtn.dataset.state='original'
+ }else if(entry?.state==='region'&&entry.regionResult){
+   hoverDot.style.background='#34D399'
+   hoverLabel.textContent='看译文'
+   hoverBtn.title='查看这张图片的译文浮窗'
+   hoverBtn.dataset.state='region'
+ }else if(entry?.state==='empty'){
+   hoverDot.style.background='#9AA2B1'
+   hoverLabel.textContent='无文字'
+   hoverBtn.title='未检测到可翻译文字，点击重试'
+   hoverBtn.dataset.state='empty'
+ }else if(entry?.state==='failed'){
+   hoverDot.style.background='#FB7185'
+   hoverLabel.textContent='重试'
+   hoverBtn.title=entry.failHint||'点击重试图片翻译'
+   hoverBtn.dataset.state='failed'
+ }else{
+   hoverDot.style.background='#34D399'
+   hoverLabel.textContent='译图'
+   hoverBtn.title='翻译这张图片中的文字'
+   hoverBtn.dataset.state='idle'
+ }
+}
+function hideHoverBtn(force=false){
+ if(hoverHideTimer){clearTimeout(hoverHideTimer);hoverHideTimer=0}
+ if(!force&&hoverImg){
+   const entry=getActiveImgEntry(hoverImg)
+   if(entry?.state==='loading'&&hoverImg.isConnected){
+     const r=hoverImg.getBoundingClientRect()
+     if(r.right>0&&r.bottom>0&&r.left<innerWidth&&r.top<innerHeight)return
+   }
+ }
+ if(hoverBtn){
+   hoverBtn.style.opacity='0'
+   hoverBtn.style.pointerEvents='none'
+ }
+ hoverImg=null
+}
+function scheduleHideHover(){
+ if(hoverHideTimer)clearTimeout(hoverHideTimer)
+ hoverHideTimer=setTimeout(()=>{
+   hoverHideTimer=0
+   if(!hoverInsideBtn)hideHoverBtn(false)
+ },220)
+}
+function positionHoverBtn(img){
+ if(!img||!img.isConnected||document.querySelector('[data-dragon="ocr-pick-shade"]')){hideHoverBtn(true);return}
+ const r=img.getBoundingClientRect()
+ const visLeft=Math.max(0,r.left),visTop=Math.max(0,r.top)
+ const visRight=Math.min(innerWidth,r.right),visBottom=Math.min(innerHeight,r.bottom)
+ if(visRight-visLeft<60||visBottom-visTop<40){hideHoverBtn(true);return}
+ const btn=ensureHoverBtn()
+ const host=document.fullscreenElement||document.documentElement
+ if(btn.parentNode!==host)host.append(btn)
+ syncHoverBtnState(img)
+ const bw=btn.offsetWidth||64,bh=btn.offsetHeight||26
+ const left=Math.max(6,Math.min(innerWidth-bw-6,visRight-bw-8))
+ const top=Math.max(6,Math.min(innerHeight-bh-6,visTop+8))
+ btn.style.left=Math.round(left)+'px'
+ btn.style.top=Math.round(top)+'px'
+ btn.style.opacity='1'
+ btn.style.pointerEvents='auto'
+}
+function showHoverBtn(img){
+ if(hoverHideTimer){clearTimeout(hoverHideTimer);hoverHideTimer=0}
+ hoverImg=img
+ positionHoverBtn(img)
+}
+function findHoverImage(target,x,y){
+ if(target?.closest?.('[data-dragon="ocr-card"],[data-dragon="ocr-pick-shade"]'))return null
+ if(target?.nodeName==='IMG'&&hoverEligible(target))return target
+ if(typeof document.elementsFromPoint==='function'&&typeof x==='number'&&typeof y==='number'){
+   const stack=document.elementsFromPoint(x,y)
+   const limit=Math.min(stack.length,6)
+   for(let i=0;i<limit;i++){
+     const el=stack[i]
+     if(el===hoverBtn)continue
+     if(el.matches?.('[data-dragon="ocr-card"],[data-dragon="ocr-pick-shade"]'))return null
+     if(el.nodeName==='IMG'&&hoverEligible(el))return el
+   }
+ }
+ return null
+}
+async function captureImageData(img,key){
+ const bestSrc=pickBestSrc(img)
+ try{
+   if(bestSrc&&bestSrc!==key){
+     const hi=new Image();hi.crossOrigin='anonymous';hi.referrerPolicy='no-referrer';hi.src=bestSrc
+     await hi.decode();return draw(hi)
+   }
+   return draw(img)
+ }catch{
+   const copy=new Image();copy.crossOrigin='anonymous';copy.referrerPolicy='no-referrer';copy.src=key
+   await copy.decode();return draw(copy)
+ }
+}
+async function translateSingleImage(img){
+ if(!hoverEligible(img))return
+ const key=img.currentSrc||img.src
+ if(!key)return
+ const snap=snapshotImgStyle(img)
+ const entry={...snap,key,rev:revision,traceId:'hover-'+Math.random().toString(36).slice(2,10),state:'loading',manual:true,showingTranslated:false,overlayUrl:'',regionResult:null,failHint:'',firstPaintAt:null,viewportEnteredAt:performance.now(),remove(){
+   trackedByJob.delete(entry.traceId)
+   restoreImgStyle(img,entry)
+ }}
+ manualEntries.set(img,entry)
+ trackedByJob.set(entry.traceId,{img,entry,rev:revision,key})
+ if(hoverImg===img)positionHoverBtn(img)
+ try{
+   let data=null
+   try{
+     data=await captureImageData(img,key)
+   }catch{data=null}
+   if(manualEntries.get(img)!==entry||!img.isConnected||(img.currentSrc||img.src)!==key){
+     trackedByJob.delete(entry.traceId);return
+   }
+   if(data){
+     const read=()=>chrome.runtime.sendMessage({op:'image',data,code:options.ocrLang||'auto',jobId:entry.traceId})
+     let r=await read().catch(()=>null)
+     if(!r||/receiving end|connection|port closed/i.test(r.error||'')){
+       await new Promise(resolve=>setTimeout(resolve,250))
+       if(manualEntries.get(img)!==entry||!img.isConnected){trackedByJob.delete(entry.traceId);return}
+       r=await read().catch(()=>null)
+     }
+     trackedByJob.delete(entry.traceId)
+     if(manualEntries.get(img)!==entry)return
+     if(r?.overlay){
+       const painted=await paintOverlay(img,entry,entry.rev,key,r.overlay)
+       if(painted){
+         entry.state='painted'
+       }else{
+         entry.state='failed'
+       }
+     }else if(!r||r.error||r.cancelled){
+       entry.state='failed'
+       entry.failHint=r?.error||''
+     }else{
+       entry.state='empty'
+       setTimeout(()=>{
+         if(manualEntries.get(img)===entry&&entry.state==='empty'){
+           manualEntries.delete(img)
+           if(hoverImg===img)syncHoverBtnState(img)
+         }
+       },2200)
+     }
+     if(hoverImg===img)positionHoverBtn(img)
+     return
+   }
+   // CORS tainted canvas fallback: crop visible image via op:'region' on top window
+   trackedByJob.delete(entry.traceId)
+   if(window!==top){
+     entry.state='failed'
+     entry.failHint='跨域子框架图片请使用扩展「框选译图」'
+     if(hoverImg===img)positionHoverBtn(img)
+     return
+   }
+   const vr=img.getBoundingClientRect()
+   const x1=Math.max(0,vr.left),y1=Math.max(0,vr.top)
+   const x2=Math.min(innerWidth,vr.right),y2=Math.min(innerHeight,vr.bottom)
+   if(x2-x1<20||y2-y1<20){
+     entry.state='failed'
+     if(hoverImg===img)positionHoverBtn(img)
+     return
+   }
+   const crop=[x1/innerWidth,y1/innerHeight,(x2-x1)/innerWidth,(y2-y1)/innerHeight]
+   if(hoverBtn)hoverBtn.style.visibility='hidden'
+   await new Promise(res=>requestAnimationFrame(()=>requestAnimationFrame(res)))
+   const r=await chrome.runtime.sendMessage({op:'region',crop,code:options.ocrLang||'auto'}).catch(e=>({error:e?.message||'截图识别失败'}))
+   if(hoverBtn)hoverBtn.style.visibility=''
+   if(manualEntries.get(img)!==entry)return
+   if(r?.value){
+     entry.state='region'
+     entry.regionResult=r
+     showResultCard('灵译 · 图片译文',r)
+   }else if(r?.error){
+     entry.state='failed'
+     entry.failHint=r.error
+   }else{
+     entry.state='empty'
+     setTimeout(()=>{
+       if(manualEntries.get(img)===entry&&entry.state==='empty'){
+         manualEntries.delete(img)
+         if(hoverImg===img)syncHoverBtnState(img)
+       }
+     },2200)
+   }
+   if(hoverImg===img)positionHoverBtn(img)
+ }catch{
+   trackedByJob.delete(entry.traceId)
+   if(hoverBtn)hoverBtn.style.visibility=''
+   if(manualEntries.get(img)===entry){
+     entry.state='failed'
+     if(hoverImg===img)positionHoverBtn(img)
+   }
+ }
+}
+function handleHoverClick(img){
+ const entry=getActiveImgEntry(img)
+ if(entry?.state==='loading')return
+ if(entry?.overlayUrl){
+   if(entry.showingTranslated)restoreImgStyle(img,entry)
+   else applyImgStyle(img,entry,entry.overlayUrl)
+   syncHoverBtnState(img)
+   return
+ }
+ if(entry?.state==='region'&&entry.regionResult){
+   showResultCard('灵译 · 图片译文',entry.regionResult)
+   return
+ }
+ translateSingleImage(img)
+}
+let lastHoverTarget=null,hoverMoveRaf=0,lastMoveEvent=null
+function inspectPointer(target,x,y){
+ if(hoverBtn&&(target===hoverBtn||hoverBtn.contains(target))){
+   if(hoverHideTimer){clearTimeout(hoverHideTimer);hoverHideTimer=0}
+   return
+ }
+ const img=findHoverImage(target,x,y)
+ if(img){
+   if(hoverImg!==img||hoverBtn?.style.opacity!=='1')showHoverBtn(img)
+ }else if(hoverImg&&!hoverInsideBtn){
+   scheduleHideHover()
+ }
+}
+document.addEventListener('pointerover',e=>{
+ lastHoverTarget=e.target
+ inspectPointer(e.target,e.clientX,e.clientY)
+},true)
+document.addEventListener('pointermove',e=>{
+ if(e.target===lastHoverTarget&&hoverImg)return
+ lastHoverTarget=e.target
+ lastMoveEvent=e
+ if(hoverMoveRaf)return
+ hoverMoveRaf=requestAnimationFrame(()=>{
+   hoverMoveRaf=0
+   const ev=lastMoveEvent;lastMoveEvent=null
+   if(ev)inspectPointer(ev.target,ev.clientX,ev.clientY)
+ })
+},{passive:true,capture:true})
+function scheduleHoverReposition(){
+ if(!hoverImg||hoverRepositionRaf)return
+ hoverRepositionRaf=requestAnimationFrame(()=>{
+   hoverRepositionRaf=0
+   if(hoverImg)positionHoverBtn(hoverImg)
+ })
+}
+addEventListener('scroll',scheduleHoverReposition,{passive:true,capture:true})
+addEventListener('resize',scheduleHoverReposition,{passive:true})
+document.documentElement?.addEventListener('pointerleave',()=>{if(!hoverInsideBtn)scheduleHideHover()})
 function pick(code){
+ hideHoverBtn(true)
  ensurePickStyle()
  const shade=document.createElement('div');shade.dataset.dragon='ocr-pick-shade'
  shade.style.cssText='all:initial;position:fixed!important;inset:0;z-index:2147483647;cursor:crosshair;touch-action:none;background:rgba(11,12,14,0.34);font:13px/1 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif'
@@ -411,56 +866,16 @@ function pick(code){
      const r=[Math.min(x,m.clientX)/innerWidth,Math.min(y,m.clientY)/innerHeight,Math.abs(x-m.clientX)/innerWidth,Math.abs(y-m.clientY)/innerHeight]
      if(r[2]*innerWidth<10||r[3]*innerHeight<10)return
      // 立即弹出暗色毛玻璃微光加载态，识别失败给出人话提示绝不静默消失
-     const node=box('灵译 · 框选译文')
-     node.style.cssText+=';position:fixed!important;right:20px;bottom:20px;margin:0;width:min(440px,calc(100vw - 40px));max-height:60vh;z-index:2147483647'
+     const node=createFloatingCard('灵译 · 框选译文')
      node._dot.style.background='#FBBF24'
      node._dot.style.animation='lp-shimmer 1.1s ease-in-out infinite'
      node._body.textContent='正在识别并翻译所选区域…'
      node._body.style.color='#9AA2B1'
      node._copy.hidden=true
-     const dismiss=()=>{window.removeEventListener('keydown',onEsc,true);node.remove()}
-     const onEsc=ev=>{if(ev.key==='Escape'){ev.stopPropagation();dismiss()}}
-     node._close.onclick=dismiss
-     window.addEventListener('keydown',onEsc,true)
-     ;(document.fullscreenElement||document.documentElement).append(node)
      await new Promise(res=>requestAnimationFrame(()=>requestAnimationFrame(res)))
      const task=chrome.runtime.sendMessage({op:'region',crop:r,code})
      const result=await task.catch(e=>({error:e.message}))
-     node._dot.style.animation='none'
-     if(!result?.value){
-       node._dot.style.background='#FB7185'
-       node._body.style.color='#FB7185'
-       node._body.textContent=result?.error||'未能从所选区域识别到清晰文字，请尽量框紧文字再试'
-       return
-     }
-     node._dot.style.background='#34D399'
-     node._body.style.color='#F2F4F8'
-     node._body.textContent=result.value
-     node._copy.hidden=false
-     let showingRaw=false
-     if(result.raw&&result.raw.trim()&&result.raw.trim()!==result.value.trim()){
-       node._toggle.hidden=false
-       node._toggle.onclick=()=>{
-         showingRaw=!showingRaw
-         node._body.textContent=showingRaw?result.raw:result.value
-         node._toggle.textContent=showingRaw?'译文':'原文'
-       }
-     }
-     let copyTimer=0
-     node._copy.onclick=async()=>{
-       try{
-         await navigator.clipboard.writeText(showingRaw&&result.raw?result.raw:result.value)
-         node._copy.textContent='已复制'
-         node._copy.style.color='#34D399'
-         node._copy.style.borderColor='rgba(52,211,153,0.34)'
-         clearTimeout(copyTimer)
-         copyTimer=setTimeout(()=>{
-           node._copy.textContent='复制'
-           node._copy.style.color='#F2F4F8'
-           node._copy.style.borderColor='rgba(255,255,255,0.10)'
-         },1400)
-       }catch{}
-     }
+     wireResultCard(node,result,'未能从所选区域识别到清晰文字，请尽量框紧文字再试')
    }
  }
 }
@@ -473,10 +888,12 @@ chrome.runtime.onMessage.addListener(m=>{
    paintOverlay(item.img,item.entry,item.rev,item.key,m.overlay).then(ok=>{
      if(ok&&item.entry.firstPaintAt===null){
        item.entry.firstPaintAt=performance.now()
-       const firstFromVp=Math.round(item.entry.firstPaintAt-item.entry.viewportEnteredAt)
-       item.img.dataset.dragonFirstMs=String(firstFromVp)
-       item.img.dataset.dragonProgressive='1'
-       writeTelemetry(item.img,{firstReadableAt:Math.round(item.entry.firstPaintAt),firstFromViewportMs:firstFromVp,progressivePushed:true})
+       if(!item.entry.manual){
+         const firstFromVp=Math.round(item.entry.firstPaintAt-item.entry.viewportEnteredAt)
+         item.img.dataset.dragonFirstMs=String(firstFromVp)
+         item.img.dataset.dragonProgressive='1'
+         writeTelemetry(item.img,{firstReadableAt:Math.round(item.entry.firstPaintAt),firstFromViewportMs:firstFromVp,progressivePushed:true})
+       }
      }
    }).catch(()=>{})
  }

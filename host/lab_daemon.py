@@ -2751,6 +2751,7 @@ class VoiceSessionState:
  # P1-C: bounded SenseVoice -> multilingual CT2 fallback cache (strictly per media session; cleared on reset())
         self.auto_multilingual_fallback = False
         self._sv_fail_streak = 0
+        self._ct2_fallback_cooldown_until = 0.0
 
     @staticmethod
     def is_hallucination(text: str) -> bool:
@@ -2801,11 +2802,18 @@ class VoiceSessionState:
             self._la_committed_text = ""
             self.auto_multilingual_fallback = False
             self._sv_fail_streak = 0
+            self._ct2_fallback_cooldown_until = 0.0
             return self.epoch
 
     def is_auto_multilingual_fallback(self) -> bool:
         with self._lock:
             return bool(self.auto_multilingual_fallback)
+
+    def clear_auto_fallback_with_cooldown(self, cooldown_s: float = 60.0) -> None:
+        with self._lock:
+            self.auto_multilingual_fallback = False
+            self._sv_fail_streak = 0
+            self._ct2_fallback_cooldown_until = time.monotonic() + max(1.0, float(cooldown_s))
 
     def record_sensevoice_probe(
         self,
@@ -2823,6 +2831,8 @@ class VoiceSessionState:
             return False
         with self._lock:
             if self.epoch != expected_epoch or self.auto_multilingual_fallback:
+                return False
+            if time.monotonic() < self._ct2_fallback_cooldown_until:
                 return False
             dl = normalize_asr_lang(det_lang) if det_lang not in ("", "auto", "nospeech") else str(det_lang or "").strip().lower()
             if dl and dl not in ("auto", "zh", "en", "ja", "ko", "yue", "nospeech"):
@@ -5365,6 +5375,8 @@ class SharedModelHub:
     class _NeedMtFastSwitch(Exception):
         pass
 
+    _SENSEVOICE_CJK_LANGS = frozenset({"zh", "ja", "ko", "yue"})
+
     def _will_select_ct2_locked(self, requested_lang: str, backend_pref: str = "") -> bool:
         sw = load_config().get("switches", {})
         pref = (backend_pref or str(sw.get("asrBackend", "auto"))).lower()
@@ -5373,8 +5385,15 @@ class SharedModelHub:
             return False
         if pref in ("moonshine_en", "moonshine_en_ct2_fallback") and lang == "en":
             return False
-        if pref == "sensevoice" or (pref == "auto" and lang in SenseVoiceSubprocessEngine.SUPPORTED_LANGS):
+        if pref == "sensevoice":
             if self._sensevoice_available():
+                return False
+        if pref == "auto":
+            if lang in self._SENSEVOICE_CJK_LANGS and self._sensevoice_available():
+                return False
+            if lang == "auto" and self._sensevoice_available() and not (self._ct2_available() and self._has_cuda_for_ct2()):
+                return False
+            if not self._ct2_available() and lang in SenseVoiceSubprocessEngine.SUPPORTED_LANGS and self._sensevoice_available():
                 return False
         return True
 
@@ -5420,12 +5439,30 @@ class SharedModelHub:
         if pref in ("moonshine_en", "moonshine_en_ct2_fallback") and lang == "en":
             variant = str(sw.get("moonshineVariant", "tiny_streaming_en"))
             return self._get_asr_kind_locked("moonshine", variant=variant)
-        if pref == "sensevoice" or (pref == "auto" and lang in SenseVoiceSubprocessEngine.SUPPORTED_LANGS):
-            if self._sensevoice_available():
+        if pref == "sensevoice" and self._sensevoice_available():
+            try:
+                return self._get_asr_kind_locked("sensevoice")
+            except Exception:
+                pass
+        if pref == "auto":
+            prefer_sv = (
+                (lang in self._SENSEVOICE_CJK_LANGS and self._sensevoice_available())
+                or (lang == "auto" and self._sensevoice_available() and not (self._ct2_available() and self._has_cuda_for_ct2()))
+                or (not self._ct2_available() and lang in SenseVoiceSubprocessEngine.SUPPORTED_LANGS and self._sensevoice_available())
+            )
+            if prefer_sv:
                 try:
                     return self._get_asr_kind_locked("sensevoice")
                 except Exception:
                     pass
+            try:
+                return self._get_asr_kind_locked("ct2")
+            except self._NeedMtFastSwitch:
+                raise
+            except Exception:
+                if lang in SenseVoiceSubprocessEngine.SUPPORTED_LANGS and self._sensevoice_available():
+                    return self._get_asr_kind_locked("sensevoice")
+                raise
         return self._get_asr_kind_locked("ct2")
 
     @staticmethod
@@ -6158,6 +6195,33 @@ class SharedModelHub:
         sw = load_config().get("switches", {})
         mdir = resolve_app_path(str(sw.get("senseVoiceModelDir", "models/sensevoice-int8")))
         return (mdir / "model.int8.onnx").exists() and (mdir / "tokens.txt").exists()
+
+    def _ct2_available(self) -> bool:
+        if self.mock_models:
+            return True
+        cfg = load_config()
+        raw_model = str(cfg.get("paths", {}).get("turboCt2Model", "models/whisper-turbo-ct2")).strip()
+        mdir = resolve_app_path(raw_model)
+        return (mdir / "model.bin").exists()
+
+    def _has_cuda_for_ct2(self) -> bool:
+        if self.mock_models:
+            return True
+        cached = getattr(self, "_cuda_for_ct2_cache", None)
+        if cached is not None:
+            return bool(cached)
+        ok = False
+        try:
+            r = subprocess.run(
+                ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                capture_output=True, text=True, timeout=3.0,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            ok = (r.returncode == 0 and bool(r.stdout.strip()))
+        except Exception:
+            ok = False
+        self._cuda_for_ct2_cache = ok
+        return ok
 
     def get_asr_for_lang(self, requested_lang: str, backend_pref: str = "") -> Any:
         return self._acquire_asr_selected_with_mt_guard(requested_lang, backend_pref, take_lease=False)
@@ -7017,7 +7081,7 @@ def serve_daemon(mock_models: bool = False, idle_timeout_s: float = 120.0) -> No
             "vadSoftCutAfterS": float(_sw_def.get("vadSoftCutAfterS", 3.2)),
             "vadSoftSilenceMs": int(_sw_def.get("vadSoftSilenceMs", 160)),
             "vadHardOverlapMs": int(_sw_def.get("vadHardOverlapMs", 240)),
-            "asrBackend": str(_sw_def.get("asrBackend", "ct2")),
+            "asrBackend": str(_sw_def.get("asrBackend", "auto")),
         }
         counted = False
         client_type = "browser"
@@ -7089,6 +7153,11 @@ def serve_daemon(mock_models: bool = False, idle_timeout_s: float = 120.0) -> No
                 else:
                     req_asr_pref = base_pref
                 try:
+                    if getattr(hub, "_ct2", None) is None and getattr(hub, "_will_select_ct2_locked", lambda *a, **k: False)(req_asr_lang, req_asr_pref):
+                        write_frame_sock(
+                            conn, send_lock,
+                            {"asr_status": "loading_ct2", "message": "正在加载高精度语音模型…", "session": cur_sess, "epoch": cur_epoch},
+                        )
                     with hub.asr_lease(req_asr_lang, req_asr_pref) as asr_eng:
                         resp = asr_eng.transcribe_session(
                             audio_f32,
@@ -7131,26 +7200,58 @@ def serve_daemon(mock_models: bool = False, idle_timeout_s: float = 120.0) -> No
                         and not hub._asr_closed
                         and cur_epoch == voice_session.current_epoch()
                     ):
-                        auto_fallback_ct2 = True
-                        with hub.asr_lease("auto", "ct2") as ct2_eng:
-                            resp = ct2_eng.transcribe_session(
-                                audio_f32,
-                                voice_session,
-                                is_preview=is_prev,
-                                forced_lang=None,
-                                expected_epoch=cur_epoch,
-                            )
-                            dead_ct2 = ct2_eng if resp.get("worker_dead") else None
-                        if dead_ct2 is not None and not stop_event.is_set() and not hub._closed and not hub._asr_closed and cur_epoch == voice_session.current_epoch():
-                            hub.reset_dead_asr(dead_ct2)
+                        sv_resp_backup = resp
+                        try:
+                            if getattr(hub, "_ct2", None) is None:
+                                write_frame_sock(
+                                    conn, send_lock,
+                                    {"asr_status": "loading_ct2", "message": "正在加载高精度语音模型…", "session": cur_sess, "epoch": cur_epoch},
+                                )
                             with hub.asr_lease("auto", "ct2") as ct2_eng:
-                                resp = ct2_eng.transcribe_session(
+                                ct2_resp = ct2_eng.transcribe_session(
                                     audio_f32,
                                     voice_session,
                                     is_preview=is_prev,
                                     forced_lang=None,
                                     expected_epoch=cur_epoch,
                                 )
+                                dead_ct2 = ct2_eng if ct2_resp.get("worker_dead") else None
+                            if dead_ct2 is not None and not stop_event.is_set() and not hub._closed and not hub._asr_closed and cur_epoch == voice_session.current_epoch():
+                                hub.reset_dead_asr(dead_ct2)
+                                with hub.asr_lease("auto", "ct2") as ct2_eng:
+                                    ct2_resp = ct2_eng.transcribe_session(
+                                        audio_f32,
+                                        voice_session,
+                                        is_preview=is_prev,
+                                        forced_lang=None,
+                                        expected_epoch=cur_epoch,
+                                    )
+                            if not ct2_resp.get("error"):
+                                resp = ct2_resp
+                                auto_fallback_ct2 = True
+                            else:
+                                voice_session.clear_auto_fallback_with_cooldown(60.0)
+                                resp = sv_resp_backup
+                                write_frame_sock(
+                                    conn, send_lock,
+                                    {"asr_status": "fallback_sensevoice", "message": "高精度语音模型暂不可用，继续使用轻量模型", "session": cur_sess, "epoch": cur_epoch},
+                                )
+                        except RuntimeError as ct2_exc:
+                            if str(ct2_exc) == "hub_closed":
+                                return
+                            voice_session.clear_auto_fallback_with_cooldown(60.0)
+                            resp = sv_resp_backup
+                            write_frame_sock(
+                                conn, send_lock,
+                                {"asr_status": "fallback_sensevoice", "message": "高精度语音模型暂不可用，继续使用轻量模型", "session": cur_sess, "epoch": cur_epoch},
+                            )
+                        except Exception:
+                            voice_session.clear_auto_fallback_with_cooldown(60.0)
+                            resp = sv_resp_backup
+                            write_frame_sock(
+                                conn, send_lock,
+                                {"asr_status": "fallback_sensevoice", "message": "高精度语音模型暂不可用，继续使用轻量模型", "session": cur_sess, "epoch": cur_epoch},
+                            )
                 except RuntimeError as exc:
                     if str(exc) == "hub_closed":
                         return

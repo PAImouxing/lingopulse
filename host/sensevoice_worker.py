@@ -13,6 +13,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import struct
 import sys
 import time
@@ -52,6 +53,46 @@ def _clean_lang(val: str) -> str:
     if s in ("zh", "en", "ja", "ko", "yue"):
         return s
     return s or "auto"
+
+
+_HAN_RE = re.compile(r"[\u3400-\u9fff]")
+_JA_KANA_RE = re.compile(r"[\u3040-\u30ff]")
+_KO_HANGUL_RE = re.compile(r"[\uac00-\ud7af]")
+_ASCII_ALPHA_RE = re.compile(r"[A-Za-z]")
+_EU_DIACRITIC_RE = re.compile(r"[äöüßéèêëàâçîïôùûñ¡¿áíóúãõğşçąćęłńóśźżčďěňřšťůýžа-яё]", re.IGNORECASE)
+
+
+def _estimate_lang_prob(text: str, lang: str, native_langs: tuple[str, ...]) -> float:
+    """Honest heuristic confidence since sherpa-onnx SenseVoice does not expose acoustic lang prob."""
+    t = (text or "").strip()
+    if not t or lang not in native_langs:
+        return 0.0
+    if lang == "en":
+        if _EU_DIACRITIC_RE.search(t):
+            return 0.30
+        ascii_n = len(_ASCII_ALPHA_RE.findall(t))
+        if ascii_n < 2:
+            return 0.35
+        # Keep below 0.90 to reflect uncalibrated heuristic, >=0.70 so CPU-only English can still lock cleanly.
+        return 0.78 if ascii_n >= 4 else 0.55
+    if lang in ("zh", "yue"):
+        han_n = len(_HAN_RE.findall(t))
+        lat_n = len(_ASCII_ALPHA_RE.findall(t))
+        if han_n == 0:
+            return 0.25
+        if lat_n > han_n * 2 and han_n < 3:
+            return 0.35
+        return 0.80
+    if lang == "ja":
+        kana_n = len(_JA_KANA_RE.findall(t))
+        han_n = len(_HAN_RE.findall(t))
+        if kana_n + han_n == 0:
+            return 0.25
+        return 0.80 if kana_n > 0 else 0.60
+    if lang == "ko":
+        ko_n = len(_KO_HANGUL_RE.findall(t))
+        return 0.80 if ko_n > 0 else 0.25
+    return 0.0
 
 
 def main() -> int:
@@ -158,7 +199,7 @@ def main() -> int:
                 "lang": lang,
                 "applied_lang": current_lang,
                 "reconfig_ms": reconfig_ms,
-                "lang_prob": 0.90 if (text and lang in NATIVE_LANGS) else 0.0,
+                "lang_prob": _estimate_lang_prob(text, lang, NATIVE_LANGS),
                 "emotion": emotion,
                 "event": event,
                 "asr_ms": asr_ms,

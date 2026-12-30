@@ -1,4 +1,4 @@
-// Zero-VRAM Domain Classifier, 8-Domain Polysemy & Register Disambiguator,
+//  Zero-VRAM Domain Classifier, 8-Domain Polysemy & Register Disambiguator,
 // OCR Garbage / Wide-Gap Column Splitter, Anti-Leakage & Semantic Fidelity Verifier.
 // Exposed as globalThis.dragonDisambig for browser extension and Node tests.
 (() => {
@@ -98,8 +98,8 @@
     ['december', 12], ['dec', 12], ['décembre', 12], ['diciembre', 12], ['dezember', 12], ['dezembro', 12]
   ]);
 
-// 8-domain local cue patterns (Task Book §3: Software/AI, Sci/Stats, Finance, Medicine/Epidem,
-// Esports, Live/Stream Community, Ecommerce/Logistics, Engineering/Tech + Photography/Kitchen literals)
+  // 8-domain local cue patterns (Task Book §3: Software/AI, Sci/Stats, Finance, Medicine/Epidem,
+  // Esports, Live/Stream Community, Ecommerce/Logistics, Engineering/Tech + Photography/Kitchen literals)
   const DOMAIN_CUES = [
     ['software_ai', /\b(?:llm|gpt|gemini|claude|model|api|sdk|oauth2?|bearer|jwt|repo|git|commit|deploy(?:ed|ment)?|hotfix|(?<!album\s)(?<!vinyl\s)(?<!music\s)(?<!single\s)(?<!movie\s)(?<!film\s)(?<!book\s)(?<!press\s)(?<!news\s)release(?!\s+party\b)|v\d+\.\d+|compiler|runtime|kernel|context window|prompt|inference|dataset|neural|machine learning|deep learning|postgres(?:ql)?|linux|python|rust|javascript)\b|软件|模型|代码|上线|部署|词元|令牌/i],
     ['scientific_stats', /\b(?:p\s*[<=>]\s*0?\.\d+|n\s*=\s*\d+|t-test|anova|chi-square|confidence interval|95%\s*ci|statistical(?:ly)?|hypothesis|null effect|cohort|randomized|placebo|odds ratio|hazard ratio|sample size|regression|variance|deductive|inductive)\b|显著性|置信区间|检验效能|样本量|对照组/i],
@@ -113,7 +113,7 @@
     ['kitchen_food', /\b(?:pasta|noodles?|recipe|kitchen|simmer(?:ing)?|boil|bake|fry|chef|sauce|steak|oven|ingredients?|soup|dinner)\b|烹饪|煮熟|意大利面|食谱|厨房/i],
   ];
 
-// Prompt leakage / meta-instruction echo patterns ( hard blocker, expanded for & !)
+  // Prompt leakage / meta-instruction echo patterns ( hard blocker, expanded for  &  & !)
   const PROMPT_LEAK_RE = /(?:【?背景参考|【?待译正文】?|严禁(?:将其)?翻译|抒情散文|不要额外解释|只输出(?:正文)?译文|游戏[与和]直播弹幕的?语境.{0,12}(?:难以理解|参考)|请只将下面|背景主题[:：]|术语参考[:：]|相似句参考[:：]|论文学科[:：]|网页类别[:：]|保留原文中的双中括号数字占位符(?:原样不动)?|(?:^|\n)\s*参考下[面方](?:的)?翻译[:：]|(?<!\w)将以下文本翻译为(?:简洁自然的)?(?:简体中文|繁体中文|中文|英文|英语|日文|日语|韩文|韩语|俄文|俄语|法文|法语|德文|德语|西班牙文|西班牙语)(?:[，,。:：\s]|$)|这是.{0,12}的?(?:标签栏选项|操作按钮|导航菜单项|界面链接)|用简[短洁]自然的简体中文界面用语|同时保留产品名称|直播口语)/;
 
   function decodeHtmlEntities(s) {
@@ -127,7 +127,7 @@
       .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)));
   }
 
-// Common short English function/chat words allowed in valid sentences
+  // Common short English function/chat words allowed in valid sentences
   const VALID_SHORT_EN = new Set([
     'a', 'i', 'am', 'an', 'as', 'at', 'be', 'by', 'do', 'go', 'he', 'hi', 'if', 'in', 'is', 'it',
     'me', 'my', 'no', 'of', 'oh', 'ok', 'on', 'or', 're', 'rn', 'so', 'to', 'tv', 'ty', 'uk', 'up',
@@ -203,7 +203,7 @@
     const monthSrc = extractCanonicalNumbers(src, { expandScale: true, expandMonths: true });
     if (JSON.stringify(monthSrc) === JSON.stringify(scaleZh)) return true;
 
-// Multiplier / ordinal / New Year equivalence (e.g. "2X" <-> "两倍/双倍/翻倍", "1st of Jan" <-> "1月1日/元旦")
+    // Multiplier / ordinal / New Year equivalence (e.g. "2X" <-> "两倍/双倍/翻倍", "1st of Jan" <-> "1月1日/元旦")
     let srcMul = String(src || '');
     let zhMul = String(zh || '');
     let mulChanged = false;
@@ -230,8 +230,8 @@
       if (JSON.stringify(sSrc) === JSON.stringify(mZh)) return true;
     }
 
-// CJK ordinal & Japanese railway/counter equivalence (6番目 <-> 第六, 5面10線 <-> 五面十线 / 5个站台10条股道)
-// Also accept idiomatic "1日の..." / "1日あたり" rendered as "日均 / 每日 / 每天 / 单日" without literal "1"
+    // CJK ordinal & Japanese railway/counter equivalence (6番目 <-> 第六, 5面10線 <-> 五面十线 / 5个站台10条股道)
+    // Also accept idiomatic "1日の..." / "1日あたり" rendered as "日均 / 每日 / 每天 / 单日" without literal "1"
     const zhOrd = _normalizeCjkCountersToDigits(zh);
     let srcOrd = _normalizeCjkCountersToDigits(src);
     const srcOrdNoPerDay = (/(?:^|[^\d])1日(?:の|あたり|平均)/.test(srcOrd) && /(?:日均|每日|每天|单日)/.test(zhOrd))
@@ -258,14 +258,37 @@
     return false;
   }
 
-  function isChineseOriginal(text) {
-    if (!text) return false;
-    const han = (text.match(/[\u3400-\u9fff]/g) || []).length;
-    const nonSpace = text.replace(/[\s\d\p{P}\p{S}]/gu, '').length;
-    return han >= 4 && nonSpace > 0 && (han / nonSpace) >= 0.35;
+  const NON_ZH_FOREIGN_SCRIPT_RE = /[\u3040-\u30ff\uac00-\ud7af\u0400-\u04ff\u0600-\u06ff\u0e00-\u0e7f\u0370-\u03ff\u0590-\u05ff]/;
+  const TECH_TOKEN_RE = /^(?:[A-Z]{2,8}|[A-Z][a-z]+[A-Z][A-Za-z0-9]*|v?\d+(?:\.\d+)+|(?:RTX|GTX|RX|CUDA|DDR|FP|BF|INT|IQ|Q)\d[A-Za-z0-9_]*|[A-Za-z0-9._-]+\.(?:js|ts|py|md|json|exe|dll|zip|gguf|onnx|html|css|sh|ps1))$/;
+  const SHORT_COMMON_ASCII_RE = /^(?:ok|okay|hi|hey|gg|vs|pm|am|id|ui|ux|ai|os|pc|tv|ip)$/i;
+  const FOREIGN_PHRASE_RE = /(?:^|[\s,，:："'“”「」（）()])([a-zÀ-ÖØ-öø-ÿ]{2,}\s+[a-zÀ-ÖØ-öø-ÿ]+(?:\s+[a-zÀ-ÖØ-öø-ÿ]+)?)(?:$|[\s,，.。!！?？"'“”「」（）()])/i;
+
+  function isChineseOriginal(text, lang = '') {
+    const s = String(text || '').trim();
+    if (!s) return false;
+    const rawLg = String(lang || '').trim().replaceAll('_', '-').toLowerCase();
+    let lg = (rawLg === 'zh-yue' || rawLg.startsWith('zh-yue-')) ? 'yue' : rawLg.split('-')[0];
+    if (lg === 'cmn' || lg === 'zho' || lg === 'chi') lg = 'zh';
+    else if (lg === 'jpn') lg = 'ja';
+    else if (lg === 'kor') lg = 'ko';
+    // Explicit non-Mandarin language hints (e.g. ja/ko/yue) must never skip MT on Han-only text
+    if (lg && lg !== 'auto' && lg !== 'zh') return false;
+    if (NON_ZH_FOREIGN_SCRIPT_RE.test(s)) return false;
+    const hanCount = (s.match(/[\u3400-\u9fff]/g) || []).length;
+    if (hanCount < 2 && !(lg === 'zh' && hanCount >= 1)) return false;
+    const cleaned = s.replace(/https?:\/\/\S+/gi, ' ');
+    const rawTokens = cleaned.match(/[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ0-9._+-]*/g) || [];
+    const latinWords = rawTokens
+      .filter(w => w.length >= 2 && !TECH_TOKEN_RE.test(w) && !SHORT_COMMON_ASCII_RE.test(w));
+    const ordinaryCount = latinWords.length;
+    const nonHanLetters = latinWords.reduce((sum, w) => sum + ((w.match(/\p{L}/gu) || []).length), 0);
+    if (FOREIGN_PHRASE_RE.test(cleaned) && ordinaryCount >= 2) return false;
+    if (ordinaryCount >= 3) return false;
+    if (lg === 'zh') return ordinaryCount <= 2 && hanCount >= nonHanLetters * 0.25;
+    return hanCount >= 2 && ordinaryCount <= 2 && (hanCount / (hanCount + nonHanLetters)) >= 0.45;
   }
 
-// [ Stage Gate 1] Split wide-gap words within a single OCR line so multi-column / adjacent station names never merge (fixes IB-02!)
+  // [ Stage Gate 1] Split wide-gap words within a single OCR line so multi-column / adjacent station names never merge (fixes IB-02!)
   function splitWideGapLineWords(words, gapRatio = 2.2) {
     if (!Array.isArray(words) || !words.length) return [];
     const valid = words
@@ -294,14 +317,14 @@
     }));
   }
 
-// [ Stage Gate 2] OCR Text Reliability Gate: block fragmented UI/garbled OCR before MT fabricates commentary (fixes VD-01..06 & IB-10!)
+  // [ Stage Gate 2] OCR Text Reliability Gate: block fragmented UI/garbled OCR before MT fabricates commentary (fixes VD-01..06 & IB-10!)
   function isReliableOcrText(text, options = {}) {
     const s = String(text || '').trim();
     if (!s) return { ok: false, reason: 'empty' };
     const kind = options.kind || 'image';
     if (kind === 'chat' && s.length > 185) return { ok: false, reason: 'too_long_for_danmaku' };
 
-// Non-Latin scripts (CJK / Hangul / Cyrillic / Thai / Arabic) check contiguous script ratio
+    // Non-Latin scripts (CJK / Hangul / Cyrillic / Thai / Arabic) check contiguous script ratio
     if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0400-\u04ff\u0e00-\u0e7f\u0600-\u06ff]/.test(s)) {
       return { ok: true, reason: null };
     }
@@ -310,7 +333,7 @@
     const alphaWords = s.match(/[A-Za-z\u00c0-\u024f]+/g) || [];
     if (!alphaWords.length) return { ok: false, reason: 'no_letters' };
 
-// Count broken tiny 1-2 char Latin fragments not in common English/chat vocabulary
+    // Count broken tiny 1-2 char Latin fragments not in common English/chat vocabulary
     let brokenShort = 0;
     let vowelLess = 0;
     for (const w of alphaWords) {
@@ -321,7 +344,7 @@
       }
     }
 
-// Multi-word OCR fragment soup like "fret shapes au 8 tat. 547 Ao hen you shi nd" or "fect capes a 8 that. pi? Ao hen you shi ed."
+    // Multi-word OCR fragment soup like "fret shapes au 8 tat. 547 Ao hen you shi nd" or "fect capes a 8 that. pi? Ao hen you shi ed."
     if (alphaWords.length >= 5) {
       const brokenRatio = brokenShort / alphaWords.length;
       const strayMidPunct = (s.match(/[.?]\s+[a-z0-9]{1,2}\b/g) || []).length;
@@ -400,8 +423,8 @@
     return decCount >= 2;
   }
 
-// Post-translation fidelity verifier (handles prompt leaks, inexhaustive/non-exhaustive negation,
-// multilingual academic term inversions WB-39/WB-55, single-letter formal variables WB-54, etc.)
+  // Post-translation fidelity verifier (handles prompt leaks, inexhaustive/non-exhaustive negation,
+  // multilingual academic term inversions WB-39/WB-55, single-letter formal variables WB-54, etc.)
   function verifyTranslationFidelity(src, zh, options = {}) {
     const reasons = [];
     const hints = [];
@@ -411,7 +434,7 @@
     const isLikelyEn = langHint === 'en' || (langHint === 'auto' && !/[\u3040-\u30ff\uac00-\ud7af\u0e00-\u0e7f\u0400-\u04ff]/.test(s) && !/\b(?:el|la|los|las|est|une|des|der|die|das|não|está|para|com|energía)\b/i.test(s));
     if (!s || !z) return { ok: false, reasons: ['empty'], hint: '' };
 
-// 0. Hard block on prompt echo / instruction leakage (fixes VD-04 & img-13!)
+    // 0. Hard block on prompt echo / instruction leakage (fixes VD-04 & img-13!)
     if (PROMPT_LEAK_RE.test(z)) {
       reasons.push('prompt_leak_detected');
       hints.push('仅输出原文对应中文译文');
@@ -430,7 +453,7 @@
       hints.push('percentage points 对应“百分点”');
     }
 
-// Signed deltas
+    // Signed deltas
     const plusDeltas = [...s.matchAll(/(?<!\w)\+\s*(\d+(?:\.\d+)?%?)/g)].map(m => m[1]);
     for (const d of plusDeltas) {
       const bare = d.replace('%', '');
@@ -448,7 +471,7 @@
       }
     }
 
-// [WD-10] Prefix-negated scope qualifiers: inexhaustive / non-exhaustive / not exhaustive / incomplete
+    // [WD-10] Prefix-negated scope qualifiers: inexhaustive / non-exhaustive / not exhaustive / incomplete
     if (/\b(?:inexhaustive|non-exhaustive|not\s+exhaustive)\b/i.test(s)) {
       if (/(?:^|[^非不未])(?:详尽|完整无遗|全部)的?(?:列表|清单)/.test(z) || !/(?:非详尽|不完全|并非详尽|部分|未尽|不完整|非完整)/.test(z)) {
         reasons.push('inexhaustive_polarity_flipped');
@@ -456,7 +479,7 @@
       }
     }
 
-// [WB-55] Deductive vs Inductive concept inversion (Russian / English / French / Spanish / German)
+    // [WB-55] Deductive vs Inductive concept inversion (Russian / English / French / Spanish / German)
     if (/(?:дедуктивн[\p{L}]*|\bdeductive\s+learning\b|\bapprentissage\s+déductif\b)/iu.test(s) && !/(?:индуктивн[\p{L}]*|\binductive\b)/iu.test(s)) {
       if (/归纳学习|归纳法/.test(z) && !/演绎/.test(z)) {
         reasons.push('deductive_flipped_to_inductive');
@@ -470,13 +493,13 @@
       }
     }
 
-// [WB-39] Renewable wave/tidal energy false negation ("Energía undimotriz" != "无动力能源")
+    // [WB-39] Renewable wave/tidal energy false negation ("Energía undimotriz" != "无动力能源")
     if (/\bundimotriz\b/i.test(s) && (/无动力/.test(z) || !/波浪/.test(z))) {
       reasons.push('wave_energy_mistranslated');
       hints.push('Energía undimotriz 对应“波浪能”，Energía mareomotriz 对应“潮汐能”');
     }
 
-// [WB-54] Single-letter uppercase Latin mathematical/formal variables in non-Latin text (e.g. Russian/CJK/Korean definitions with E, T, P)
+    // [WB-54] Single-letter uppercase Latin mathematical/formal variables in non-Latin text (e.g. Russian/CJK/Korean definitions with E, T, P)
     if (/[\u0400-\u04ff\u3040-\u30ff\uac00-\ud7af]/.test(s)) {
       const formalVars = [...new Set([...s.matchAll(/(?:^|[\s«"(])([A-Z])(?=[\s»"),.;:!?]|$)/g)].map(m => m[1]))];
       if (formalVars.length >= 2) {
@@ -490,7 +513,7 @@
       }
     }
 
-// climate/energy precision: carbon neutrality vs low-carbon (never conflate!)
+    //  climate/energy precision: carbon neutrality vs low-carbon (never conflate!)
     if (/\bcarbon[- ]neutral(?:ity)?\b/i.test(s) && /低碳/.test(z) && !/碳中和|净零/.test(z)) {
       reasons.push('term_conflated:carbon_neutral_as_low_carbon');
       hints.push('carbon neutrality 对应“碳中和”，不可混译为“低碳”');
@@ -499,23 +522,23 @@
       reasons.push('term_conflated:low_carbon_as_carbon_neutral');
       hints.push('low-carbon 对应“低碳”，不可混译为“碳中和”');
     }
-// SRE availability: "five nines" = 99.999% availability ("五个九"), never "五连胜/五零零/九九九"
+    //  SRE availability: "five nines" = 99.999% availability ("五个九"), never "五连胜/五零零/九九九"
     if (/\bfive\s+nines\b/i.test(s) && /(?:五零零|连胜|九九九)/.test(z) && !/(?:五个九|99\.999%)/.test(z)) {
       reasons.push('term_mistranslated:five_nines');
       hints.push('云服务与运维语境：five nines 指“五个九”（99.999% 高可用性）');
     }
-// "stop seeing" negation preservation (fixes X live error)
+    //  "stop seeing" negation preservation (fixes X live error)
     if (/\bstop\s+seeing\b/i.test(s) && !/(?:不再|停止|别再|不看|屏蔽|看不到|看不见|免得|避免)/.test(z)) {
       reasons.push('negation_lost:stop_seeing');
       hints.push('stop seeing 表示“不再看到/别再看到”，不可翻成继续看到');
     }
-// imperative prohibition guard ("Do not close this tab before..." must NEVER become "请在...后关闭")
+    //  imperative prohibition guard ("Do not close this tab before..." must NEVER become "请在...后关闭")
     if (/\b(?:please\s+)?(?:do\s+not|don't|never)\s+(?:close|leave|refresh|reload|turn\s+off|shut\s+down|power\s+off|click|delete|remove|navigate\s+away)\b/i.test(s)
       && !/(?:不要|请勿|切勿|勿|别|不可|不能|禁止|停止)/.test(z)) {
       reasons.push('imperative_negation_lost');
       hints.push('保留禁止/否定含义（请勿/不要）');
     }
-// esports clutch guard ("clutched the round" != "抓住了那个回合")
+    //  esports clutch guard ("clutched the round" != "抓住了那个回合")
     if (/\bclutch(?:ed|es|ing)?\b/i.test(s)
       && /\b(?:hp|health|round|1v\d|ace|match|game|overtime|defuse|kill|frag|valorant|cs2|apex|twitch)\b/i.test(s + ' ' + (options.context || ''))
       && /(?:抓住|紧握|抓牢|握住|离合器)/.test(z) && !/(?:翻盘|残局|拿下|绝杀|力挽狂澜|稳住)/.test(z)) {
@@ -523,7 +546,7 @@
       hints.push('游戏语境：clutch 指残局翻盘拿下');
     }
 
-// Scientific statistical overclaim guard ("No significant benefit was observed" must NEVER become "证实无效/证明无效")
+    // Scientific statistical overclaim guard ("No significant benefit was observed" must NEVER become "证实无效/证明无效")
     if (/\bno\s+(?:statistically\s+)?significant\s+(?:benefit|difference|effect)\b/i.test(s) && /(?:证实|证明).{0,12}(?:无效|没有效果|毫无作用)/.test(z)) {
       reasons.push('statistical_null_overclaimed');
       hints.push('未观察到显著获益/差异，不可夸大为“证实无效”');
@@ -557,7 +580,7 @@
           hints.push('负向比较词（低于/慢于/落后于）');
         }
       }
-// causal/promotion verb polarity guard ("drives generalization" must NEVER become "抑制泛化")
+      //  causal/promotion verb polarity guard ("drives generalization" must NEVER become "抑制泛化")
       if (/\b(?:drives?|promotes?|boosts?|improves?|enhances?|accelerates?|facilitates?|enables?)\b/i.test(s)
         && !/\b(?:inhibit|suppress|hinder|prevent|block|reduce|decrease|limit|hurt|harm|degrade)\w*\b/i.test(s)
         && /(?:抑制|阻碍|妨碍|削弱|阻止)/.test(z)
@@ -650,7 +673,7 @@
   }
 
   function detectLocalDomain(raw, ctx, kind) {
-// Prioritize explicit surrounding context cues when present so opposite contexts never collide
+    // Prioritize explicit surrounding context cues when present so opposite contexts never collide
     if (ctx && ctx.trim()) {
       for (const [dom, re] of DOMAIN_CUES) {
         if (re.test(ctx)) return dom;
@@ -664,8 +687,8 @@
     return 'general';
   }
 
-// NOTE: Hints MUST use concise declarative noun-gloss tags ONLY (e.g. "路牌术语：X=Y"),
-// NEVER imperative prohibitions like "严禁译成抒情散文" that small MT models echo into output!
+  // NOTE: Hints MUST use concise declarative noun-gloss tags ONLY (e.g. "路牌术语：X=Y"),
+  // NEVER imperative prohibitions like "严禁译成抒情散文" that small MT models echo into output!
   function classifyAndPrepare(text, context = '', kind = 'post', options = {}) {
     const raw = String(text || '');
     const ctx = String(context || '');
@@ -684,14 +707,14 @@
       guardNote: null
     };
 
-    if (options.zhOriginalGuard !== false && kind === 'post' && isChineseOriginal(raw)) {
+    if (options.zhOriginalGuard !== false && ['post', 'page', 'chat', 'ui', 'voice'].includes(kind) && isChineseOriginal(raw, options.lang || '')) {
       res.skipMt = true;
       res.directZh = raw;
       res.domain = 'zh_original';
       return res;
     }
 
-// Ambiguous single-word all-caps chat/image tokens without context (e.g. VD-10 "RUN") -> mark ambiguous
+    // Ambiguous single-word all-caps chat/image tokens without context (e.g. VD-10 "RUN") -> mark ambiguous
     if ((kind === 'chat' || kind === 'image') && !ctx.trim() && /^(?:RUN|BILLS|SHORT|POWER|SHIP|WIPE)$/i.test(raw.trim())) {
       res.ambiguous = true;
       res.domain = 'ambiguous_short';
@@ -701,7 +724,7 @@
       return res;
     }
 
-// OCR & Image domain disambiguation (strictly declarative glosses, zero imperative commands!)
+    // OCR & Image domain disambiguation (strictly declarative glosses, zero imperative commands!)
     if (kind === 'image') {
       if (!isReliableOcrText(raw, { kind: 'image' }).ok) {
         res.skipMt = true;
@@ -738,7 +761,7 @@
       }
     }
 
-// Sarcasm vs Genuine praise disambiguation (Task Book §2: require explicit failure/outage/blunder evidence!)
+    // Sarcasm vs Genuine praise disambiguation (Task Book §2: require explicit failure/outage/blunder evidence!)
     if (/\b(?:great|wonderful|awesome|brilliant|lovely|nice)[.!]+/i.test(raw)) {
       const outageOrFailCue = /\b(?:another outage|outage|down again|503|502|500|crashed|broken again|data loss|delayed again|3rd time|third time)\b|又崩了|又挂了|宕机|故障/i;
       const genuinePraiseCue = /\b(?:smooth|zero errors|congrats|well done|shipped cleanly|fast|fixed|thank|love)\b|顺利|零报错|恭喜/i;
@@ -755,13 +778,13 @@
       }
     }
 
-// Spoken self-correction preservation (Task Book §2: "We shipped it Friday—sorry, Monday.")
+    // Spoken self-correction preservation (Task Book §2: "We shipped it Friday—sorry, Monday.")
     if (/\b(?:—|--|,)\s*(?:sorry|wait no|i mean|no wait)\s*,?\s*\w+/i.test(raw)) {
       res.register = 'spoken_self_correction';
       res.hint = [res.hint, '口语改口语境：保留说话人中途更正（“不对/说错了，是……”）及更正后的准确事实'].filter(Boolean).join('；');
     }
 
-// Multilingual named academic / technical terms (WB-39, WB-55, WB-36, WD-17, WB-45, WB-46, WD-10)
+    // Multilingual named academic / technical terms (WB-39, WB-55, WB-36, WD-17, WB-45, WB-46, WD-10)
     if (/\bundimotriz\b|\bmareomotriz\b/i.test(raw)) {
       res.domain = 'engineering_tech';
       res.hint = '可再生能源术语：Energía mareomotriz=潮汐能；Energía undimotriz=波浪能';
@@ -798,7 +821,7 @@
       return res;
     }
 
-// Live chat slang & sports
+    // Live chat slang & sports
     if (kind === 'chat') {
       if (!isReliableOcrText(raw, { kind: 'chat' }).ok) {
         res.skipMt = true;
@@ -866,7 +889,7 @@
       }
     }
 
-// Multi-league sports entities
+    // Multi-league sports entities
     for (const [leagueKey, spec] of Object.entries(LEAGUES)) {
       if (spec.cue.test(combined) && !spec.anti.test(combined)) {
         const matched = [];
@@ -889,7 +912,7 @@
       return res;
     }
 
-// 8-Domain Polysemy Matrix (Task Book §3: ship, cooked/cooking, short, wipe, token, power, exposure, steal, carried, dropped)
+    // 8-Domain Polysemy Matrix (Task Book §3: ship, cooked/cooking, short, wipe, token, power, exposure, steal, carried, dropped)
     if (/\b(?:ship|ships|shipped|shipping)\b/i.test(raw)) {
       if (ctx && (DOMAIN_CUES[6][1].test(ctx) || /\b(?:orders?|parcel|warehouse|fulfillment|delivery|freight|courier|dhl|fedex|ups)\b/i.test(ctx))) {
         res.domain = 'ecommerce_logistics';
@@ -1101,14 +1124,14 @@
       }
     }
 
-// SRE/cloud availability: "five nines" disambiguation
+    //  SRE/cloud availability: "five nines" disambiguation
     if (/\bfive\s+nines\b/i.test(raw) && /\b(?:dns|uptime|sla|availability|outage|meltdown|cloud|server|cluster|sre|infra|downtime|service)\b|可用性|宕机|故障|云服务/i.test(combined)) {
       res.domain = 'software_ai';
       res.hint = '云服务可用性语境：five nines=五个九（99.999% 高可用性）';
       return res;
     }
 
-// climate/energy distinction: carbon neutrality vs low-carbon
+    //  climate/energy distinction: carbon neutrality vs low-carbon
     if (/\bcarbon[- ]neutral(?:ity)?\b/i.test(raw)) {
       res.hint = [res.hint, '环保术语：carbon neutrality=碳中和（不同于低碳）'].filter(Boolean).join('；');
     } else if (/\blow[- ]carbon\b/i.test(raw)) {
@@ -1135,12 +1158,32 @@
       res.hint = [res.hint, '技能数值：reduced/decreased=缩短/降低；increased/extended=延长/增加'].filter(Boolean).join('；');
     }
 
+    // Software/SaaS release & subscription-tier disambiguation (prevents Plus->加上, lands->降落, propagating/rolling out->传播).
+    const releaseTzCue = /\b(?:PST|PDT|EST|EDT|CST|CDT|MST|MDT|UTC|GMT|PT|ET)\b|\b(?:reset|resets|quota|rate\s*limit|rollout|release|update|feature|patch|version|deploy|api|gpu|plan|tier|subscribers?)\b/i;
+    const tierMatch = raw.match(/\b(Plus|Pro|Max|Team|Enterprise|Free|Go)\s+(?:reset|resets|limit|limits|quota|quotas|rate\s*limit|plan|tier|users?|subscribers?)\b/);
+    if (tierMatch && (res.domain === 'software_ai' || kind === 'post' || releaseTzCue.test(combined))) {
+      res.domain = res.domain === 'general' ? 'software_ai' : res.domain;
+      res.hint = [res.hint, `订阅档位语境：${tierMatch[1]} 为产品套餐名（保留不译）${/\bresets?\b/i.test(raw) ? '，reset=重置额度' : ''}`].filter(Boolean).join('；');
+    }
+    if (/\blands?(?:ing)?\s+(?:by|at|on|in|today|tomorrow|soon|this\s+week|next\s+week)\b/i.test(raw)
+      && !/\b(?:flight|plane|aircraft|airport|runway|mars|moon|lunar|rocket|booster|parachute|bird|jump|punch|kick|deal|job)\b/i.test(combined)
+      && (res.domain === 'software_ai' || kind === 'post' || releaseTzCue.test(combined))) {
+      res.domain = res.domain === 'general' ? 'software_ai' : res.domain;
+      res.hint = [res.hint, '软件发布语境：lands/landing=上线/发布/生效（勿译为“降落”）'].filter(Boolean).join('；');
+    }
+    if (/\b(?:propagat(?:e|es|ed|ing)|roll(?:s|ed|ing)?\s+out)\b/i.test(raw)
+      && !/\b(?:wave|light|radio|signal|virus|disease|rumor|news|sound|plant|seed|cutting|error|gradient|backpropagat\w*)\b/i.test(combined)
+      && (res.domain === 'software_ai' || kind === 'post' || releaseTzCue.test(combined))) {
+      res.domain = res.domain === 'general' ? 'software_ai' : res.domain;
+      res.hint = [res.hint, '软件发布语境：propagating/rolling out=全量推送/逐步上线/生效（勿译为“传播”）'].filter(Boolean).join('；');
+    }
+
     return res;
   }
 
-// [Task Book §3 & §B] Context-, sense-, and corpus-version-isolated cache key builder:
-// Isolates (kind, lang, glossaryVersion, domainSense, registerStyle, hint, normalizedContext, text, corpusVersion, sense)
-// Guarantees opposite contexts or switching/disabling corpus pack NEVER cross-contaminate or leak stale translations!
+  // [Task Book §3 &  §B] Context-, sense-, and corpus-version-isolated cache key builder:
+  // Isolates (kind, lang, glossaryVersion, domainSense, registerStyle, hint, normalizedContext, text, corpusVersion, sense)
+  // Guarantees opposite contexts or switching/disabling corpus pack NEVER cross-contaminate or leak stale translations!
   function buildContextCacheKey(kind, lang, text, context = '', options = {}) {
     const gVer = globalThis.DRAGON_LAB_GLOSSARY_VERSION || 'r6-g1';
     const cVer = (options && options.corpusVersion !== undefined)

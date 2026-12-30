@@ -257,7 +257,10 @@ function isStrongEnglishProseHint(t){
  return hits.size>=2
 }
 async function detect(t,pageLangHint=''){
- if(/^[\u3400-\u9fff\s，。！？、…0-9]+$/u.test(t))return 'zh'
+ const rawHint=String(pageLangHint||'').trim().replaceAll('_','-').toLowerCase()
+ const hintTag=(rawHint==='zh-yue'||rawHint.startsWith('zh-yue-'))?'yue':rawHint.split('-')[0]
+ const hanAmbigHint=(hintTag==='ja'||hintTag==='jpn'||hintTag==='ko'||hintTag==='kor'||hintTag==='yue')?hintTag:''
+ if(!hanAmbigHint&&/^[\u3400-\u9fff\s，。！？、…0-9]+$/u.test(t))return 'zh'
  if(/[\u3040-\u30ff]/u.test(t))return 'ja'
  if(/[가-힣]/u.test(t))return 'ko'
  if(/\p{Script=Thai}/u.test(t))return 'th'
@@ -271,7 +274,7 @@ async function detect(t,pageLangHint=''){
      return lang
    }
  }catch{detectReady=Promise.resolve(false)}
- if(/[\u4e00-\u9fff]/u.test(t))return 'zh'
+ if(!hanAmbigHint&&/[\u4e00-\u9fff]/u.test(t)&&(!globalThis.dragonDisambig?.isChineseOriginal||globalThis.dragonDisambig.isChineseOriginal(t)))return 'zh'
  if(/[а-яё]/iu.test(t))return 'ru'
  // Unified conservative fallback whenever detector is unavailable, throws, returns empty/und, or has low confidence
  const normHint=normalizeEngineLang(pageLangHint)
@@ -551,7 +554,9 @@ async function translateBody({text,lang,pageLangHint='',kind,context='',domainHi
  try{
  let labMeta=null
  if(globalThis.dragonLabFlag?.('disambigV2')&&globalThis.dragonDisambig){
-   labMeta=globalThis.dragonDisambig.classifyAndPrepare(text,context,kind,{zhOriginalGuard:globalThis.dragonLabFlag?.('zhOriginalGuard')!==false})
+   const rawLangCheck=String((lang&&lang!=='auto'?lang:pageLangHint)||'').trim().replaceAll('_','-').toLowerCase()
+   const zhLangHint=/^(?:zh-yue|yue|ja|jpn|ko|kor|zh|cmn|zho|chi)(?:[-_]|$)/.test(rawLangCheck)?rawLangCheck:''
+   labMeta=globalThis.dragonDisambig.classifyAndPrepare(text,context,kind,{zhOriginalGuard:globalThis.dragonLabFlag?.('zhOriginalGuard')!==false,lang:zhLangHint})
    if(labMeta.skipMt&&labMeta.directZh){
      if(labMeta.domain==='zh_original'){
        return {value:labMeta.directZh,labDomain:labMeta.domain,labGuard:labMeta.guardNote,skippedMt:true,untranslated:true}
@@ -642,7 +647,7 @@ async function translateBody({text,lang,pageLangHint='',kind,context='',domainHi
    isProRequest=true
  }
  if(isStaleAnyEpoch())return makeStaleResult()
- if(src==='zh'||src==='zh-Hans')return {value:text}
+ if((src==='zh'||src==='zh-Hans')&&(!globalThis.dragonDisambig?.isChineseOriginal||globalThis.dragonDisambig.isChineseOriginal(originalInput,'auto')))return {value:text}
  const glossaryVer=globalThis.DRAGON_LAB_GLOSSARY_VERSION||'r6-g1'
  const useMemCache=kind!=='chat'&&Boolean(capturedEpoch)
  const key=globalThis.dragonDisambig?.buildContextCacheKey

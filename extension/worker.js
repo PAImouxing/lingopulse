@@ -2,7 +2,9 @@ importScripts('lab-flags.js','disambig.js','context.js','subtitles.js','desktop.
 let droppedAudioChunks=0,voiceChunkSeq=0
 const PCM_STARTUP_QUEUE_CAP=84   // ~8.0s bounded startup buffer (covers cold CT2 load without silent voice drop)
 const PCM_STEADY_QUEUE_CAP=64    // ~6.1s bounded steady buffer (never unbounded)
-const PCM_STEADY_EXPIRE_MS=8500  // steady-state stale guard (only after modelReady)
+const PCM_STEADY_EXPIRE_MS=2500  // steady-state stale guard (fresh livestream audio only)
+const PCM_RESUME_EXPIRE_MS=2200  // resume-state stale guard
+const PCM_RESUME_KEEP_MS=1800    // keep only the freshest 1.5-2.0s tail on resume
 const audioLedger={
   totalReceivedChunks:0,
   totalReceivedSamples:0,
@@ -87,10 +89,10 @@ function getAudioLedgerSnapshot(){
   }
 }
 function preferences(saved={}){
- const {bilingual=true,locked=false,size=32,dual=false,mtProfile='fast',lang='auto',voiceLang,x,y}=saved||{}
+ const {bilingual=true,locked=false,size=32,dual=false,images=false,mtProfile='fast',lang='auto',voiceLang,x,y}=saved||{}
  const rawLang=(typeof voiceLang==='string'&&voiceLang)?voiceLang:(typeof lang==='string'&&lang?lang:'auto')
  const resolvedLang=normalizeVoiceLang(rawLang)
- return {page:true,chat:true,images:true,autoVoice:false,focus:true,model:'turbo',lang:resolvedLang,voiceLang:resolvedLang,source:'auto',ocrLang:'auto',bilingual,locked,size,dual,mtProfile:mtProfile==='quality'?'quality':'fast',x,y}
+ return {page:true,chat:true,images:!!images,autoVoice:false,focus:true,model:'turbo',lang:resolvedLang,voiceLang:resolvedLang,source:'auto',ocrLang:'auto',bilingual,locked,size,dual,mtProfile:mtProfile==='quality'?'quality':'fast',x,y}
 }
 function normalizeVoiceLang(raw){
  const s=String(raw||'auto').trim().split(/[-_]/)[0].toLowerCase()
@@ -114,7 +116,7 @@ function cancelManualStart(tabId){
 let autoId=null,manualSession='',autoQueue=[],autoBusy=false,starting=false
 let mediaReady=false,modelReady=false
 let sampled='',matches=0,reuse=0,activeVoiceLangOverride=null
-let creating, host=null, tab, voiceFrameId=0, voiceDocId='', voiceMediaSessionId='', voiceArbToken=0, voiceArbInstanceId='', last='', deadline, cold=true, voiceSeq=0, mode='normal'
+let creating, host=null, tab, voiceFrameId=0, voiceDocId='', voiceMediaSessionId='', voiceArbToken=0, voiceArbInstanceId='', last='', deadline, cold=true, ct2LoadingShown=false, voiceSeq=0, mode='normal'
 function sendVoiceStatus(id,payload,onlyFrameId){
  if(!id)return
  if(typeof onlyFrameId==='number'&&onlyFrameId>=0){
@@ -142,10 +144,31 @@ function labVoiceOptions(){
    streamingMaxPartials:Number(globalThis.dragonLabFlag?.('streamingMaxPartials')??1)
  }
 }
+let hostEpoch=-1,awaitingResetEpoch=false,resetEpochFloor=-1
+function resetEpochTracking(){
+ hostEpoch=-1;awaitingResetEpoch=false;resetEpochFloor=-1
+}
+function trimQueueToFreshTail(queue,keepMs=PCM_RESUME_KEEP_MS,phase='resume'){
+ if(!Array.isArray(queue)||!queue.length)return 0
+ let keptMs=0,keepFrom=queue.length
+ for(let i=queue.length-1;i>=0;i--){
+   const itemMs=(chunkSamples(queue[i])/16000)*1000
+   if(keepFrom<queue.length&&keptMs+itemMs>keepMs)break
+   keptMs+=itemMs
+   keepFrom=i
+ }
+ if(keepFrom<=0)return 0
+ const dropped=queue.splice(0,keepFrom)
+ for(const item of dropped)recordAudioDrop(item,phase,'expired')
+ updateAudioBacklog(queue.length)
+ return dropped.length
+}
 function activeSessionId(){return autoId||manualSession||''}
 function resetHostSession(port,reason='reset'){
  lastStablePrefix=''
  sampled='';matches=0;reuse=0
+ if(hostEpoch>=0){resetEpochFloor=hostEpoch;awaitingResetEpoch=true}
+ else{resetEpochFloor=-1;awaitingResetEpoch=false}
  if(!port)return
  try{port.postMessage({op:'resetSession',session:activeSessionId(),reason})}catch{}
 }
@@ -256,8 +279,9 @@ function stop(reason='',pause=false,explicit=false,keepArbitration=false){
  if(!keepArbitration&&id&&typeof cancelPendingDeferred==='function')cancelPendingDeferred(id)
  if(old&&oldSession)resetHostSession(old,pause?'pause':'stop')
  for(const qItem of autoQueue)recordAudioDrop(qItem,modelReady?'steady':'startup','cancelled')
- autoId=null;manualSession='';autoQueue=[];autoBusy=false;lastStablePrefix=''
+ autoId=null;manualSession='';autoQueue=[];autoBusy=false;lastStablePrefix='';ct2LoadingShown=false
  sampled='';matches=0;reuse=0;activeVoiceLangOverride=null
+ resetEpochTracking()
  updateAudioBacklog(0)
  clearTimeout(deadline);clearCues();endDesk()
  host=null;tab=null;last=reason
@@ -653,30 +677,59 @@ function watchSpeech(port,detectLanguage){
          if(matches>=2)reuse=4
        }
      }
+     if(r.asr_status){
+       const isLoadingCt2=r.asr_status==='loading_ct2'
+       const statusMsg=String(r.message||(isLoadingCt2?'正在加载高精度语音模型…':'已切回轻量语音模型'))
+       ct2LoadingShown=isLoadingCt2
+       last=statusMsg
+       if(tab)sendVoiceStatus(tab,{op:'voiceStatus',state:isLoadingCt2?'connecting':'listening',message:statusMsg})
+       return
+     }
      clearTimeout(deadline)
      if(r.error)return stop(r.error)
      if(r.ready){
+       ct2LoadingShown=false
        last='模型已就绪，等待语音'
        chrome.action.setBadgeText({text:'ON'})
        if(tab)sendVoiceStatus(tab,{op:'voiceStatus',state:'listening',message:'听译中'})
      }
      modelReady=true;if(autoId){autoBusy=false;flushAuto()}else if(mediaReady)chrome.runtime.sendMessage({dest:'engine',op:'next'}).catch(()=>{})
      if(r.ready)return
-     if(r.resetAck||r.queued)return
+     if(r.resetAck){
+       if(Number.isInteger(r.epoch)&&r.epoch>=0){
+         if(r.epoch>hostEpoch)hostEpoch=r.epoch
+         resetEpochFloor=r.epoch
+         awaitingResetEpoch=false
+       }
+       return
+     }
+     if(r.queued)return
+     const respEpoch=(Number.isInteger(r.epoch)&&r.epoch>=0)?r.epoch:null
+     if(respEpoch!==null){
+       if((awaitingResetEpoch&&resetEpochFloor>=0&&respEpoch<=resetEpochFloor)||(hostEpoch>=0&&respEpoch<hostEpoch)){
+         audioLedger.asrStaleDropped++
+         return
+       }
+       if(awaitingResetEpoch&&respEpoch>resetEpochFloor)awaitingResetEpoch=false
+       if(respEpoch>hostEpoch)hostEpoch=respEpoch
+     }
+     const asrReceivedAt=Date.now()
      if(r.is_preview){
+       if(ct2LoadingShown){ct2LoadingShown=false;if(tab)sendVoiceStatus(tab,{op:'voiceStatus',state:'listening',message:'听译中'})}
        const prefix=typeof r.stable_prefix==='string'?r.stable_prefix.trim():''
        if(prefix&&prefix!==lastStablePrefix&&prefix.length>=4){
          lastStablePrefix=prefix
          cold=false;last='流式预览中'
-         enqueueSpeech(prefix,r.lang,port,{traceId:r.traceId||'',vadEmitMs:r.vad_emit_ms,asrMs:r.asr_ms,emotion:r.emotion||'',sampleStart:r.sample_start,sampleEnd:r.sample_end,seqStart:r.seq_start,seqEnd:r.seq_end,utteranceId:r.utterance_id,previewRev:r.preview_rev,onsetToFirstCharMs:r.onset_to_first_char_ms,asrEngine:r.asr_engine||'',autoFallbackCt2:!!r.auto_fallback_ct2,isPreview:true,voiceIdentity:snapshotVoiceIdentity(port)})
+         enqueueSpeech(prefix,r.lang,port,{traceId:r.traceId||'',epoch:respEpoch??undefined,receivedAt:asrReceivedAt,asrTotalWallMs:r.asr_total_wall_ms,vadEmitMs:r.vad_emit_ms,asrMs:r.asr_ms,emotion:r.emotion||'',sampleStart:r.sample_start,sampleEnd:r.sample_end,seqStart:r.seq_start,seqEnd:r.seq_end,utteranceId:r.utterance_id,previewRev:r.preview_rev,onsetToFirstCharMs:r.onset_to_first_char_ms,asrEngine:r.asr_engine||'',autoFallbackCt2:!!r.auto_fallback_ct2,isPreview:true,voiceIdentity:snapshotVoiceIdentity(port)})
        }
        return
      }
      lastStablePrefix=''
+     if(ct2LoadingShown){ct2LoadingShown=false;if(tab)sendVoiceStatus(tab,{op:'voiceStatus',state:'listening',message:'听译中'})}
      cold=false;last=r.text?'听译中':'等待清晰人声'
      if(!r.text||/^(um+|uh+|hmm+)[.!… ]*$/i.test(r.text))return
      audioLedger.asrResultsReceived++
-     enqueueSpeech(r.text,r.lang,port,{traceId:r.traceId||'',vadEmitMs:r.vad_emit_ms,asrMs:r.asr_ms,emotion:r.emotion||'',sampleStart:r.sample_start,sampleEnd:r.sample_end,seqStart:r.seq_start,seqEnd:r.seq_end,utteranceId:r.utterance_id,previewRevs:r.preview_revs,onsetToFirstCharMs:r.onset_to_first_char_ms,speechEndToFinalMs:r.speech_end_to_final_ms,asrEngine:r.asr_engine||'',autoFallbackCt2:!!r.auto_fallback_ct2,voiceIdentity:snapshotVoiceIdentity(port)})
+     enqueueSpeech(r.text,r.lang,port,{traceId:r.traceId||'',epoch:respEpoch??undefined,receivedAt:asrReceivedAt,asrTotalWallMs:r.asr_total_wall_ms,vadEmitMs:r.vad_emit_ms,asrMs:r.asr_ms,emotion:r.emotion||'',sampleStart:r.sample_start,sampleEnd:r.sample_end,seqStart:r.seq_start,seqEnd:r.seq_end,utteranceId:r.utterance_id,previewRevs:r.preview_revs,onsetToFirstCharMs:r.onset_to_first_char_ms,speechEndToFinalMs:r.speech_end_to_final_ms,asrEngine:r.asr_engine||'',autoFallbackCt2:!!r.auto_fallback_ct2,voiceIdentity:snapshotVoiceIdentity(port)})
    })
 }
 let lastStablePrefix=''
@@ -719,7 +772,7 @@ async function start(m){
  mediaReady=modelReady=false
  sampled='';matches=reuse=0;activeVoiceLangOverride=null
  mode=m.focus?'focus':'normal';resetSpeech();clearCues()
- cold=true;tab=m.id;voiceFrameId=Number(m.frameId||0);voiceDocId=typeof m.docId==='string'?m.docId:'';voiceMediaSessionId=typeof m.mediaSessionId==='string'?m.mediaSessionId:'';voiceArbToken=parseStrictPosInt(m.arbToken);voiceArbInstanceId=typeof m.arbInstanceId==='string'?m.arbInstanceId:'';last='正在加载语音模型'
+ cold=true;ct2LoadingShown=false;tab=m.id;voiceFrameId=Number(m.frameId||0);voiceDocId=typeof m.docId==='string'?m.docId:'';voiceMediaSessionId=typeof m.mediaSessionId==='string'?m.mediaSessionId:'';voiceArbToken=parseStrictPosInt(m.arbToken);voiceArbInstanceId=typeof m.arbInstanceId==='string'?m.arbInstanceId:'';last='正在加载语音模型'
  autoId=m.auto||null
  manualSession=autoId?'':(m.session||('manual-'+Date.now()+'-'+Math.random().toString(36).slice(2,8)))
  const myTab=tab, mySession=manualSession
@@ -737,6 +790,8 @@ async function start(m){
  if(resume){
    modelReady=parked.ready
    clearTimeout(parked.timer);parked=null
+   if(typeof flushLiveSync==='function')flushLiveSync({resetSamples:true})
+   trimQueueToFreshTail(autoQueue,PCM_RESUME_KEEP_MS,'resume')
    resetHostSession(port,'resume')
    if(modelReady){
      cold=false;last='模型已就绪，等待语音'
@@ -796,7 +851,7 @@ function flushAuto(){
  const now=Date.now()
  while(autoQueue.length){
    const head=autoQueue[0]
-   const maxAge=head.phase==='startup'?Math.max(PCM_STEADY_EXPIRE_MS,12000):PCM_STEADY_EXPIRE_MS
+   const maxAge=head.phase==='startup'?Math.max(PCM_STEADY_EXPIRE_MS,12000):(head.phase==='resume'?PCM_RESUME_EXPIRE_MS:PCM_STEADY_EXPIRE_MS)
    if(now-head.received<=maxAge)break
    autoQueue.shift()
    recordAudioDrop(head,head.phase||'steady','expired')
@@ -1029,6 +1084,7 @@ async function automatic(m,s){
      }
      if(opening===myOpening&&autoId===m.session&&tab===t.id){
        autoQueue=myOpening.queue
+       if(parked===null&&modelReady)trimQueueToFreshTail(autoQueue,PCM_RESUME_KEEP_MS,'resume')
        flushAuto()
      }
    }catch(e){
@@ -1258,8 +1314,25 @@ async function route(m,s){
    return chrome.runtime.sendMessage({dest:'ocr',data,code:m.code,crop:m.crop,jobId:m.jobId||'',tabId:s.tab.id,frameId:s.frameId||0})
  }
  if(s.tab&&m.op==='flushLiveSync'){
-   if(typeof flushLiveSync==='function')flushLiveSync()
-   if(host){autoQueue=[];updateAudioBacklog(0);resetHostSession(host,m.reason||'flush_live')}
+   const reason=String(m.reason||'flush_live')
+   const senderFrame=s.frameId||0
+   const senderDoc=typeof s.documentId==='string'&&s.documentId?s.documentId:'doc0'
+   const isActiveTab=!!(tab&&s.tab.id===tab)
+   const isParkedTab=!!(!tab&&parked?.id===s.tab.id)
+   const isOwnerFrame=isActiveTab&&(senderFrame===voiceFrameId&&(!voiceDocId||senderDoc===voiceDocId))
+   const isTopVisibilityReturn=(isActiveTab||isParkedTab)&&senderFrame===0&&reason==='visibility_return'
+   if(!isOwnerFrame&&!isTopVisibilityReturn){
+     return {ok:false,ignored:'not_voice_owner'}
+   }
+   if(reason==='window_focus'||reason==='window_focus_changed'){
+     return {ok:true,keptSession:true}
+   }
+   if(typeof flushLiveSync==='function')flushLiveSync({resetSamples:!!host})
+   if(host){
+     if(reason==='visibility_return'||reason==='resume')trimQueueToFreshTail(autoQueue,PCM_RESUME_KEEP_MS,'resume')
+     else{autoQueue=[];updateAudioBacklog(0)}
+     resetHostSession(host,reason)
+   }
    return {ok:true}
  }
  if(m.op==='setVoiceLang'){
@@ -1522,10 +1595,14 @@ globalThis.onLiveTranslationEpochChange=payload=>{
 }
 chrome.tabs.onRemoved.addListener(id=>{resetTabLifecycle(id,{remove:true})})
 chrome.windows?.onFocusChanged?.addListener(winId=>{
- if(winId!==chrome.windows.WINDOW_ID_NONE&&host){
-   if(typeof flushLiveSync==='function')flushLiveSync()
-   autoQueue=[];updateAudioBacklog(0)
-   resetHostSession(host,'window_focus_changed')
+ if(winId!==chrome.windows.WINDOW_ID_NONE&&host&&autoQueue.length){
+   // 普通窗口失焦/重聚焦（页面仍可见）不再重置宿主 VAD 或清空 rollingPrompt，仅裁剪明显过期音频。
+   const now=Date.now()
+   while(autoQueue.length&&now-autoQueue[0].received>(autoQueue[0].phase==='startup'?12000:PCM_STEADY_EXPIRE_MS)){
+     const expired=autoQueue.shift()
+     recordAudioDrop(expired,expired.phase||'steady','expired')
+   }
+   updateAudioBacklog(autoQueue.length)
  }
 })
 chrome.tabs.onActivated.addListener(async({tabId,windowId})=>{

@@ -72,25 +72,32 @@ function queryAllDeep(sel){
 // Track last time real visible DOM captions updated (prevents stale/hidden caption nodes from permanently disabling ASR!)
 let lastDomCaptionAt=0,lastDomCaptionText=''
 function inspectVisibleDomCaptions(){
-  const selectors=[
-    '.ytp-caption-segment',
-    '[data-a-target="player-closed-caption-text"]',
-    '[data-e2e="video-caption-text"]',
-    '[class*="caption-text" i]'
-  ]
-  const texts=[]
-  for(const sel of selectors){
-    for(const el of queryAllDeep(sel)){
-      if(el.closest('[data-dragon]'))continue
-      const r=el.getBoundingClientRect()
-      if(r.width<6||r.height<6)continue
-      const cs=getComputedStyle(el)
-      if(cs.display==='none'||cs.visibility==='hidden'||parseFloat(cs.opacity||'1')<0.05)continue
-      const t=(el.textContent||'').trim()
-      if(t)texts.push(t)
+  const shared=globalThis.__dragonMediaArb?.getVisibleDomCaptionEntries?.()
+  let joined=''
+  if(shared&&typeof shared.text==='string'){
+    joined=shared.text.trim()
+  }else{
+    const selectors=[
+      '.ytp-caption-segment',
+      '[data-a-target="player-closed-caption-text"]',
+      '[data-e2e="video-caption-text"]',
+      '[class*="caption-text" i]'
+    ]
+    const texts=[]
+    for(const sel of selectors){
+      for(const el of queryAllDeep(sel)){
+        if(el.closest('[data-dragon]'))continue
+        if(globalThis.__dragonMediaArb?.isPlayerCaptionElement&&!globalThis.__dragonMediaArb.isPlayerCaptionElement(el))continue
+        const r=el.getBoundingClientRect()
+        if(r.width<6||r.height<6)continue
+        const cs=getComputedStyle(el)
+        if(cs.display==='none'||cs.visibility==='hidden'||parseFloat(cs.opacity||'1')<0.05)continue
+        const t=(el.textContent||'').trim()
+        if(t&&texts[texts.length-1]!==t)texts.push(t)
+      }
     }
+    joined=texts.join(' ').trim()
   }
-  const joined=texts.join(' ').trim()
   if(joined){
     if(joined!==lastDomCaptionText){
       lastDomCaptionText=joined
@@ -1277,11 +1284,6 @@ document.addEventListener('visibilitychange',()=>{
       setVoiceUi('connecting','恢复听译…')
     }
     check()
-  }
-})
-window.addEventListener('focus',()=>{
-  if(!document.hidden&&(current||voiceUiState==='listening'||liveUserRequested)){
-    send({op:'flushLiveSync',reason:'window_focus'})
   }
 })
 document.addEventListener('fullscreenchange',()=>renderWidget())

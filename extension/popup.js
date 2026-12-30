@@ -83,6 +83,7 @@ function render(c) {
   const px = clampSize(c.size ?? 32)
   $('px').textContent = px + 'px'
   $('dual').checked = !!c.dual
+  if ($('autoImages')) $('autoImages').checked = !!c.images
   const bi = c.bilingual !== false
   $('tgBi').dataset.on = String(bi)
   $('tgZh').dataset.on = String(!bi)
@@ -120,6 +121,7 @@ async function init() {
         bilingual: nv.bilingual !== false,
         size: nv.size ?? 32,
         dual: !!nv.dual,
+        images: !!nv.images,
         lang: nv.lang || 'auto',
         voiceLang: nv.voiceLang || nv.lang || 'auto',
         x: nv.x,
@@ -145,6 +147,7 @@ async function init() {
   $('tabVoice').onclick = () => setTab('voice', true)
 
   $('dual').onchange = () => save({ dual: $('dual').checked }, true)
+  if ($('autoImages')) $('autoImages').onchange = () => save({ images: $('autoImages').checked }, true)
 
   $('szDec').onclick = () => save({ size: clampSize((cfg.size ?? 32) - 2) })
   $('szInc').onclick = () => save({ size: clampSize((cfg.size ?? 32) + 2) })
