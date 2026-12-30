@@ -13,16 +13,6 @@
 - **语音听译** — 为直播和视频生成实时双语字幕，点击后开始听译。
 - **术语保护** — 在翻译时保留人名、专有名词和常用术语，支持按需启用领域词表。
 
-## 界面预览
-
-| 网页与图片 | 语音与字幕 |
-| --- | --- |
-| ![网页翻译设置](docs/popup-page-dark.png) | ![语音听译设置](docs/popup-voice-dark.png) |
-
-![视频双语字幕](docs/caption-overlay.png)
-
-![图片区域翻译](docs/image-ocr-glass.png)
-
 ## 快速开始
 
 支持 Windows x64 和 Chrome 浏览器。

@@ -13,16 +13,6 @@ Translation and recognition run locally. No translation API key is required.
 - Display bilingual captions for live streams and videos.
 - Preserve names and terminology with optional domain glossaries.
 
-## Preview
-
-| Web and image translation | Live captions |
-| --- | --- |
-| ![Web translation settings](docs/popup-page-dark.png) | ![Caption settings](docs/popup-voice-dark.png) |
-
-![Bilingual captions](docs/caption-overlay.png)
-
-![Image translation](docs/image-ocr-glass.png)
-
 ## Getting started
 
 Requires Windows x64 and Google Chrome.
