@@ -445,7 +445,7 @@ async function translateNamed(msg){
  }
  // Always mask identified entity boundaries first when model names include element/codename suffixes
  // so small MT models cannot split e.g. "Gemini 4 Neon" into "Gemini 4 的亮度".
-const hasRiskyCodename=names.some(n=>/\b(?:Neon|Argon|Krypton|Xenon|Radon|Helium|Lithium|Carbon|Silicon)\b|\b[A-Z][a-z]{2,}-\d/.test(n)||/\bHY-MT\d/.test(n))
+const hasRiskyCodename=names.some(n=>/\b(?:Neon|Argon|Krypton|Xenon|Radon|Helium|Lithium|Carbon|Silicon)\b/.test(n)||/\bHY-MT\d/.test(n)||(!/^(?:OpenAI\s+)?(?:GPT|Claude|Gemini|DeepSeek|Qwen|Llama|Grok|Mistral)\b/i.test(n)&&/\b[A-Z][a-z]{2,}-\d/.test(n)))
  const makeNamedStale=()=>({value:msg.text,untranslated:true,fallback:true,staleEpoch:true,cacheable:false})
  if(hasRiskyCodename){
    const applyGloss=val=>(globalThis.dragonLabFlag?.('firstMentionGloss')&&labGlossTracker)?labGlossTracker.apply(msg.postId,val,msg.kind):val

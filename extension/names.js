@@ -4,7 +4,7 @@
 const ELEM_CODENAMES='(?:Neon|Argon|Krypton|Xenon|Radon|Helium|Lithium|Carbon|Silicon)'
 const names=[
  /Chat[ \t]?GPT(?:[ \t]+(?:Plus|Pro|Go|Business|Team|Enterprise|Edu|Free|Health))?/i,
- new RegExp(`(?:OpenAI[ \\t]+)?(?:GPT[- ]?\\d+(?:\\.\\d+)*[a-z]?|o[134](?=-mini|[ \\t]+(?:mini|pro)))(?:[- ](?:mini|nano|turbo|pro|codex|high|thinking|instant|${ELEM_CODENAMES})){0,4}`,'i'),
+ new RegExp(`(?:OpenAI[ \\t]+)?(?:GPT(?:[- ]?\\d+(?:\\.\\d+)*[a-z]?|-[A-Z][A-Za-z0-9]*(?:-\\d+(?:\\.\\d+)*)*)|o[134](?=-mini|[ \\t]+(?:mini|pro)))(?:[- ](?:mini|nano|turbo|pro|codex|high|thinking|instant|${ELEM_CODENAMES})){0,4}`,'i'),
  new RegExp(`Claude(?:[ \\t-]+(?:Code|Pro|Max|Team|Enterprise|Opus|Haiku|Sonnet|\\d+(?:\\.\\d+)?[x]?|${ELEM_CODENAMES})){0,4}`),
  new RegExp(`(?:Google[ \\t]+)?Gemini(?:[ \\t-]+(?:Advanced|Flash|Lite|Pro|Ultra|Nano|Live|Thinking|Preview|\\d+(?:\\.\\d+)?|${ELEM_CODENAMES})){0,4}`),
  /Google AI (?:Plus|Pro|Ultra)|GitHub (?:Copilot(?: Pro\+?| Business| Enterprise)?|Actions)|Microsoft 365(?: Copilot)?|Visual Studio Code|YouTube Premium|Adobe Creative Cloud|Unreal Engine(?: \d+(?:\.\d+)?)?/,

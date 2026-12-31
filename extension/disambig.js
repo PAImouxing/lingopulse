@@ -101,7 +101,7 @@
   // 8-domain local cue patterns (Task Book §3: Software/AI, Sci/Stats, Finance, Medicine/Epidem,
   // Esports, Live/Stream Community, Ecommerce/Logistics, Engineering/Tech + Photography/Kitchen literals)
   const DOMAIN_CUES = [
-    ['software_ai', /\b(?:llm|gpt|gemini|claude|model|api|sdk|oauth2?|bearer|jwt|repo|git|commit|deploy(?:ed|ment)?|hotfix|(?<!album\s)(?<!vinyl\s)(?<!music\s)(?<!single\s)(?<!movie\s)(?<!film\s)(?<!book\s)(?<!press\s)(?<!news\s)release(?!\s+party\b)|v\d+\.\d+|compiler|runtime|kernel|context window|prompt|inference|dataset|neural|machine learning|deep learning|postgres(?:ql)?|linux|python|rust|javascript)\b|软件|模型|代码|上线|部署|词元|令牌/i],
+    ['software_ai', /\b(?:llm|gpt|codex|openai|anthropic|gemini|claude|model|api|sdk|oauth2?|bearer|jwt|repo|git|commit|deploy(?:ed|ment)?|hotfix|(?<!album\s)(?<!vinyl\s)(?<!music\s)(?<!single\s)(?<!movie\s)(?<!film\s)(?<!book\s)(?<!press\s)(?<!news\s)release(?!\s+party\b)|v\d+\.\d+|compiler|runtime|kernel|context window|prompt|inference|dataset|neural|machine learning|deep learning|postgres(?:ql)?|linux|python|rust|javascript)\b|软件|模型|代码|上线|部署|词元|令牌/i],
     ['scientific_stats', /\b(?:p\s*[<=>]\s*0?\.\d+|n\s*=\s*\d+|t-test|anova|chi-square|confidence interval|95%\s*ci|statistical(?:ly)?|hypothesis|null effect|cohort|randomized|placebo|odds ratio|hazard ratio|sample size|regression|variance|deductive|inductive)\b|显著性|置信区间|检验效能|样本量|对照组/i],
     ['finance', /\b(?:nasdaq|nyse|s&p|qqq|options?|margin|hedge|hedging|fx|portfolio|equity|dividend|bullish|bearish|short position|short selling|squeeze|yield|valuation|balance sheet|credit|roe|ebitda|\$\d+(?:\.\d+)?[mbk]\b)\b|做空|空头|敞口|期权|财报|营收/i],
     ['medicine_epidem', /\b(?:patients?|clinical|therapy|symptom|diagnosis|dosage|mg\/kg|vaccine|infection|epidemiolog\w+|pathogen|mortality|morbidity|adverse events?|biomarker|hospital|chronic|acute)\b|患者|临床|流行病|暴露|疗效|剂量/i],
@@ -202,6 +202,25 @@
 
     const monthSrc = extractCanonicalNumbers(src, { expandScale: true, expandMonths: true });
     if (JSON.stringify(monthSrc) === JSON.stringify(scaleZh)) return true;
+
+    // Standalone or mixed month-name equivalence (e.g. "shipped in December" <-> "12月发布",
+    // "December and January" <-> "12月和一月"): add month number mv iff zh literally contains "<mv>月".
+    const zhStr = String(zh || '').normalize('NFKC');
+    const srcStr = String(src || '').normalize('NFKC');
+    const zhMonthMatches = new Set();
+    for (const mm of zhStr.matchAll(/(?<!\d)(1[0-2]|[1-9])\s*月/g)) zhMonthMatches.add(mm[1]);
+    if (zhMonthMatches.size) {
+      const monthWordRe = /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|januar|februar|märz|juni|juli|oktober|dezember|janeiro|fevereiro|março|maio|junho|julho|setembro|outubro|novembro|dezembro)\.?\b/gi;
+      const addedMonths = [];
+      for (const m of srcStr.matchAll(monthWordRe)) {
+        const mv = MONTH_WORD_MAP.get(m[1].toLowerCase());
+        if (mv && zhMonthMatches.has(String(mv))) addedMonths.push(String(mv));
+      }
+      if (addedMonths.length) {
+        const withMatchedMonths = [...scaleSrc, ...addedMonths].sort();
+        if (JSON.stringify(withMatchedMonths) === JSON.stringify(scaleZh)) return true;
+      }
+    }
 
     // Multiplier / ordinal / New Year equivalence (e.g. "2X" <-> "两倍/双倍/翻倍", "1st of Jan" <-> "1月1日/元旦")
     let srcMul = String(src || '');
@@ -928,23 +947,23 @@
         res.hint = [res.hint, '软件研发语境：ship/shipped=上线/发布'].filter(Boolean).join('；');
         return res;
       }
-      if (/\b(?:fandom|otp|couple|character|canon|chemistry|pair(?:ing)?|episode|anime|drama)\b|嗑|CP|角色/i.test(combined)) {
-        res.domain = 'fandom_community';
-        res.hint = '粉丝讨论语境：ship=嗑这对CP/支持这对配对';
-        return res;
-      }
-      if (DOMAIN_CUES[6][1].test(combined) || /\b(?:orders?|parcel|warehouse|fulfillment|delivery)\b/i.test(combined)) {
-        res.domain = 'ecommerce_logistics';
-        res.hint = '电商物流语境：ship/shipped=发货/寄出';
-        return res;
-      }
-      if (DOMAIN_CUES[0][1].test(combined)) {
+      if (DOMAIN_CUES[0][1].test(combined) && !/\b(?:warehouse|parcel|courier|dhl|fedex|ups|freight|fulfillment|free\s+shipping|shipping\s+(?:fee|cost|address|label))\b/i.test(combined)) {
         res.domain = 'software_ai';
         if (/\bshipped\b/i.test(raw) && !/sorry|wait/i.test(raw)) {
           res.rewrite = 'source_anchored';
           res.text = raw.replace(/\bshipped\b/gi, 'released');
         }
         res.hint = [res.hint, '软件研发语境：ship/shipped=上线/发布'].filter(Boolean).join('；');
+        return res;
+      }
+      if (/\b(?:fandom|otp|(?<!\ba\s+)couple(?!\s+of\b)|character|canon|chemistry|pair(?:ing)?|episode|anime|drama)\b|嗑|CP|角色/i.test(combined)) {
+        res.domain = 'fandom_community';
+        res.hint = '粉丝讨论语境：ship=嗑这对CP/支持这对配对';
+        return res;
+      }
+      if (/\b(?:warehouse|parcel|courier|dhl|fedex|ups|tracking|shipment|delivery|freight|fulfillment|free\s+shipping|shipping\s+(?:fee|cost|address|label)|cart|checkout|refund|warranty|sku|in\s+stock|orders?)\b|仓库|发货|物流|快递|包邮|售后/i.test(combined)) {
+        res.domain = 'ecommerce_logistics';
+        res.hint = '电商物流语境：ship/shipped=发货/寄出';
         return res;
       }
     }
