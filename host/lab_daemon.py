@@ -326,7 +326,11 @@ def build_hy_prompt(
         if ctx.startswith("背景主题："):
             cue_norm = re.sub(r"\s+", " ", ctx[5:]).strip().lower()
             txt_norm = re.sub(r"\s+", " ", text).strip().lower()
-            if cue_norm and (cue_norm in txt_norm or (len(txt_norm) >= 24 and txt_norm in cue_norm)):
+            if cue_norm and (
+                cue_norm in txt_norm
+                or (len(txt_norm) >= 12 and txt_norm in cue_norm)
+                or (len(txt_norm) >= 4 and cue_norm.startswith(txt_norm))
+            ):
                 ctx = ""
     trusted_pairs = _sanitize_trusted_glossary_pairs(glossary_pairs)
     prefix = "<｜hy_User｜>将以下文本翻译为简洁自然的简体中文，只输出译文，不要额外解释：\n\n"

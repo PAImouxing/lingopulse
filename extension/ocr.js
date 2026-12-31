@@ -42,9 +42,9 @@ async function readImage({data,code='auto',crop,probe=false,jobId=''}){
  const tOcrStart=performance.now()
  const budgetMs=10000
  const regionKey=jobId?('img:'+jobId):''
- const useStaged=!crop
+ const useStaged=false
  const nativeLang=code==='kor'?'ko':'auto'
- // 两段真·流式首块先出：Stage-1 仅识别前 4 个主体大块立即上屏，Stage-2 后台补齐剩余块
+ // 单次整图识别（最多 36 块），避免默认两段 det+RPC 重复往返和画面闪烁
  const stage1Tile={w:canvas.width,h:canvas.height,jpg,lang:nativeLang,detMaxEdge:640,maxBoxes:useStaged?4:36,stageOffset:0}
  const resp=await chrome.runtime.sendMessage({op:'readTiles',tiles:[stage1Tile],budgetMs,regionKey}).catch(()=>null)
  if(isJobCancelled(jobId))throw Error('cancelled')
@@ -91,6 +91,21 @@ async function readImage({data,code='auto',crop,probe=false,jobId=''}){
 }
 // R13/R15: Reading-order sort (y->x) + UI-control-aware geometric paragraph merging.
 // Refuses to glue distinct buttons, headings, ratings, menu items, or contrasting background bands into one slab.
+function isHeadlineLead(text){
+ return /^(?:how|what|why|when|where|who|which)\b/i.test(String(text||'').trim())&&!/[.!?。！？]$/.test(String(text||'').trim())
+}
+function hasIncompleteEnd(text){
+ return /\b(?:and|or|but|to|of|in|on|at|for|from|with|by|as|the|a|an|that|this|these|those|is|are|was|were|be|been|do|does|did|can|could|will|would|should|may|might|they|we|you|it|he|she|their|our|your|his|her|how|what|why|when|where|who|which)\s*$/i.test(String(text||'').trim())
+}
+function isLikelyHeadlineContinuation(g,p,lh,gapY){
+ if(/[.!?。！？]$/.test(g.text))return false
+ if(isHeadlineLead(g.text)||hasIncompleteEnd(g.text))return true
+ if(/^[a-z]/.test(p.text.trim()))return true
+ const isAllCaps=s=>/[A-Z]{2}/.test(s)&&!/[a-z]/.test(s)
+ if(isAllCaps(g.text)&&isAllCaps(p.text)&&g.avgLine>=16&&gapY<=g.avgLine*0.65)return true
+ if(g.avgLine>=20&&gapY<=g.avgLine*0.60&&Math.abs(lh-g.avgLine)<=g.avgLine*0.18&&/^(?:makes?|made|making|works?|work|builds?|built|runs?|run|grows?|grow|scales?|scale|earns?|earn|beats?|beat|costs?|cost|matters?|matter|changes?|change|wins?|win)\b/i.test(p.text.trim()))return true
+ return false
+}
 function isStandaloneUiControl(text){
  const t=String(text||'').trim()
  if(!t)return true
@@ -100,6 +115,8 @@ function isStandaloneUiControl(text){
  const words=t.split(/\s+/).filter(Boolean)
  if(t.length<=24&&!/[.!?。！？,，;；]$/.test(t)&&words.length<=4){
    if(/^(?:Add to cart|Buy now|More details|Learn more|Ratings and reviews|Sign in|Sign up|Log in|Log out|Read more|View all|See more|Get started|Try now|Download|Share|Cancel|Confirm|Save|Edit|Delete|Next|Back|Submit|Apply|Close|Open|Search|Settings|Home|Menu|Overview|Details|Reviews|Comments|Reply|Follow|Like|Subscribe)$/i.test(t))return true
+   if(isHeadlineLead(t)||hasIncompleteEnd(t))return false
+   if(/^(?:makes?|made|making|works?|builds?|runs?|grows?|earns?|costs?|matters?|changes?)\b/i.test(t))return false
    if(/^[A-Z]/.test(t)&&words.length<=3&&!/\b(?:and|or|to|the|of|in|on|with|for|that|is|are|was|were|be)\b$/i.test(words[words.length-1]))return true
  }
  return false
@@ -166,8 +183,8 @@ function groupAndOrderParts(rawList,ctx=null){
        if(!leftAligned&&!centerAligned)continue
        if(g.text.length+p.text.length>280)continue
        if(/[.!?。！？]$/.test(g.text)&&g.text.length<42)continue
-       // 宽幅短标题/独立菜单项：两行均偏短且首行无连词则不焊一起
-       if(g.mergedLines.length===1&&g.text.length<=28&&p.text.length<=28&&!/[,;:-]$/.test(g.text))continue
+       // 宽幅短标题/独立菜单项：两行均偏短且首行无连词则不焊一起（但保留跨行大标题/未完疑问句合并）
+       if(g.mergedLines.length===1&&g.text.length<=28&&p.text.length<=28&&!/[,;:-]$/.test(g.text)&&!isLikelyHeadlineContinuation(g,p,lh,gapY))continue
        if(sampleGapHasBoundary(ctx,g,p))continue
        target=g;break
      }
@@ -447,8 +464,8 @@ function colorSample(ctx,p){
  const hex=c=>'#'+c.toString(16).padStart(6,'0')
  return {bg:hex(bg),fg:hex(fg),safe:flat>data.length*.11&&distance(fg)>50}
 }
-function fit(ctx,value,w,h,line){
- sizes:for(let size=Math.min(h,Math.round(line*1.1));size>=Math.max(8,line*.55);size--){
+function fit(ctx,value,w,h,line,minRatio=0.55){
+ sizes:for(let size=Math.min(h,Math.round(line*1.1));size>=Math.max(8,line*minRatio);size--){
    ctx.font=(line>50?'700 ':'500 ')+size+'px "Microsoft YaHei",sans-serif'
    const lines=[]
    let current=''
@@ -606,8 +623,10 @@ async function renderParts({parts,original,raw,scale,crop,ocrMs=0,fetchStage2=nu
    const lineH=p.avgLine||line
    const {fg,bg,safe}=colorSample(ctx,p)
    if(!safe)return false
-   // SVG 防重叠切字：与已绘矩形相交则自动收紧边界框
-   let rx0=x0-2,ry0=y0-2,rx1=x1+2,ry1=y1+2
+   // SVG 防重叠切字：自适应字高 padding 遮严粗体标题边缘，与已绘矩形相交则自动收紧边界框
+   const padX=Math.min(10,Math.max(3,Math.round(lineH*0.14)))
+   const padY=Math.min(8,Math.max(3,Math.round(lineH*0.12)))
+   let rx0=Math.max(0,x0-padX),ry0=Math.max(0,y0-padY),rx1=Math.min(canvas.width,x1+padX),ry1=Math.min(canvas.height,y1+padY)
    for(const dr of drawnRects){
      const ovX=Math.min(rx1,dr.x1)-Math.max(rx0,dr.x0)
      const ovY=Math.min(ry1,dr.y1)-Math.max(ry0,dr.y0)
@@ -623,7 +642,8 @@ async function renderParts({parts,original,raw,scale,crop,ocrMs=0,fetchStage2=nu
    const pad=tiny?(p.rect.card?Math.round(scale*6):Math.round(scale*2)):2
    const w=Math.min(boxW,tiny?Math.max(boxW,p.rect.left+p.rect.width-rx0-24):boxW)
    const h=boxH+pad
-   const plan=fit(ctx,value,w,h,tiny?Math.round(scale*12):lineH)
+   const mergedMulti=(p.mergedLines?.length||0)>1
+   const plan=fit(ctx,value,w,h,tiny?Math.round(scale*12):lineH,mergedMulti?0.42:0.55)
    if(!plan)return false
    const {lines,size}=plan
    const light=parseInt(bg.slice(3,5),16)>148
@@ -697,6 +717,7 @@ async function renderParts({parts,original,raw,scale,crop,ocrMs=0,fetchStage2=nu
  const totalRenderMs=Math.round(performance.now()-tRenderStart)
  const synthMs=Math.max(0,totalRenderMs-Math.round(mtTotalMs/2))
  const telemetry={ocrMs,mtMs:mtTotalMs,synthMs,firstBlockMs,totalRenderMs,drawnCount:count,skippedUncertainCount,skippedMismatchCount,totalCandidates:unique.size}
+ try{console.info('[lingopulse:ocr]',telemetry)}catch{}
  if(!count||crop)return {raw,value:out.join('\n\n'),progressivePushed:false,firstBlockMs,telemetry}
  return {raw,value:out.join('\n\n'),count,firstOverlay,overlay:emitSvg(),progressivePushed,firstBlockMs,telemetry}
 }

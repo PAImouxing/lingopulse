@@ -716,6 +716,7 @@ async function translateBody({text,lang,pageLangHint='',kind,context='',domainHi
    const hasForeignLetters=hasForeignText(text)
    const stream=(kind==='ui'||kind==='chat'||kind==='voice'||kind==='post'||kind==='page'||kind==='image')&&text.length<=360&&hasForeignLetters
    let late
+   let liveRejectedVerify=false
    if(stream){
      const wantStream=(kind==='voice'&&text.length>=8)||((kind==='post'||kind==='page')&&text.length>60&&Number.isInteger(streamTabId))
      const r=await send({op:'streamTranslate',kind,lang:src,text,context,domainHint:normDomHint,emotion,postId,traceId,source:source||kind,stream:wantStream,streamTabId,streamFrameId}).catch(()=>null)
@@ -745,10 +746,10 @@ async function translateBody({text,lang,pageLangHint='',kind,context='',domainHi
        // Use normalized equivalence (leading-zero, month words, million/万/亿) for prose/pages while keeping image strict!
        const half=(kind==='post'||kind==='page')&&/\b1\/2\s+[a-z]/i.test(text)&&/半/.test(r.value)&&!/[¥$€£%]/.test(text)
        const normalized=(kind==='post'||kind==='page')?r.value.replace(/第([一二三四五六七八九])(?=[天次周年月季集名场局盘回节])/g,(_,n)=>'第'+'零一二三四五六七八九'.indexOf(n)):r.value
-       const equiv=globalThis.dragonDisambig?.numbersEquivalent
-         ?globalThis.dragonDisambig.numbersEquivalent(text,r.value,{kind})
-         :(amounts(text)===amounts(r.value)||amounts(text)===amounts(normalized)||half&&amounts(text.replace(/\b1\/2\s+(?=[a-z])/i,''))===amounts(r.value))
-       const intact=equiv
+       const checkNums=(srcText,zhText)=>globalThis.dragonDisambig?.numbersEquivalent
+         ?globalThis.dragonDisambig.numbersEquivalent(srcText,zhText,{kind})
+         :(amounts(srcText)===amounts(zhText)||amounts(srcText)===amounts(normalized)||half&&amounts(srcText.replace(/\b1\/2\s+(?=[a-z])/i,''))===amounts(zhText))
+       const intact=checkNums(text,r.value)
        if(!intact&&kind==='post'&&/^\d+[.)]\s/.test(text)){
          // Preserve numbering when a model invents or merges entries. Avoid a second cold model.
          const items=text.split(/(\d+[.)]\s+)/g)
@@ -778,8 +779,10 @@ async function translateBody({text,lang,pageLangHint='',kind,context='',domainHi
            return {value:items.join('').trim()}
          }
        }
-       if(!intact&&kind==='post'&&!context){
-         const retry=await send({op:'streamTranslate',kind,lang:src,text,context:'请完整保留原文所有阿拉伯数字、分数及编号，逐句翻译。',domainHint:normDomHint,postId,traceId,source:source||kind}).catch(()=>null)
+       const alreadyRetriedNums=String(context||'').includes('请完整保留原文所有阿拉伯数字')
+       if(!intact&&kind==='post'&&!alreadyRetriedNums&&(!context||!isProRequest)){
+         const retryCtx=[context,'请完整保留原文所有阿拉伯数字、分数及编号，逐句翻译。'].filter(Boolean).join(' ').slice(-160)
+         const retry=await send({op:'streamTranslate',kind,lang:src,text,context:retryCtx,domainHint:normDomHint,postId,traceId,source:source||kind}).catch(()=>null)
          if(isStaleAnyEpoch())return makeStaleResult()
          if(retry?.terminal===true)return makeTerminal(retry)
          if(!isProRequest&&retry?.staleEpoch===true)return makeStaleResult()
@@ -790,10 +793,12 @@ async function translateBody({text,lang,pageLangHint='',kind,context='',domainHi
            if(isUsableResp(retry)&&isValidZhOutput(retry.value,text))return {value:retry.value,noFrontendRetry:true,translationEpoch:retry.translationEpoch||'',cacheable:Boolean(retry.cacheable)}
            return makeTerminal(retry)
          }
-         if(isUsableResp(retry)&&typeof retry?.value==='string'&&isValidZhOutput(retry.value,text)&&amounts(text)===amounts(retry.value))return {value:retry.value,translationEpoch:retry.translationEpoch||'',cacheable:Boolean(retry.cacheable)}
+         const retryOk=isUsableResp(retry)&&typeof retry?.value==='string'&&isValidZhOutput(retry.value,text)&&checkNums(text,retry.value)
+         if(retryOk)return {value:retry.value,translationEpoch:retry.translationEpoch||'',cacheable:Boolean(retry.cacheable)}
          if(isProRequest)return makeTerminal({reason:typeof retry?.value!=='string'?'pro_invalid_response':'pro_number_check_failed'})
        }
        if(!intact&&kind==='image')return {value:text,untranslated:true,fallback:true}
+       if(!intact&&kind==='post')liveRejectedVerify=true
        if(intact){
          const keepAuthToken=labMeta?.domain==='auth_security'||/\b(?:oauth2?|bearer|jwt|auth(?:entication)?|session|refresh|access\s+token|csrf)\b/i.test(text+' '+context)
          let value=/\btokens?\b/i.test(text)&&!keepAuthToken&&!/\b(crypto|coin|blockchain|wallet)\b/i.test(text)?r.value.replace(/代币|令牌/g,' token '):r.value
@@ -856,6 +861,9 @@ async function translateBody({text,lang,pageLangHint='',kind,context='',domainHi
    if(isProRequest){
      return makeTerminal({reason:'pro_local_fallback_blocked'})
    }
+   if(liveRejectedVerify&&kind==='post'){
+     return {value:originalInput,untranslated:true,fallback:true,cacheable:false,reason:'live_verify_failed'}
+   }
    const local=async()=>{
      if(isStaleAnyEpoch())return makeStaleResult()
      const localText=kind==='chat'&&src==='en'?text.replace(/\bbc (?=i['’]?ve|i am|he is|she is|they are|it is)/ig,'because ').replace(/\bive (?=been|got|seen|never|already)/ig,"I've "):text
@@ -910,13 +918,19 @@ async function translateBody({text,lang,pageLangHint='',kind,context='',domainHi
      }
      return {value:originalInput,untranslated:true,fallback:true,cacheable:false}
    }
-   const fallback=()=>isStaleAnyEpoch()?makeStaleResult():(late?(kind==='chat'&&stream?takeLateOnly():raceChat(late,text,local)):local())
+   const fallbackReason=!stream?(text.length>360?'gt_360':'no_stream'):'live_failed'
+   const logFallback=(via)=>{try{console.info('[lingopulse:fallback]',{kind,src,textLen:text.length,reason:fallbackReason,via})}catch{}}
+   const fallback=()=>isStaleAnyEpoch()?makeStaleResult():(late?(kind==='chat'&&stream?takeLateOnly():(logFallback('raceChat'),raceChat(late,text,local))):(logFallback('local'),local()))
    if(late&&kind==='chat'&&stream)return takeLateOnly()
+   if(kind==='post'&&stream)return fallback()
    if(src==='auto'||src.includes('_')||!globalThis.Translator)return fallback()
    const opts={sourceLanguage:src,targetLanguage:'zh'}
    if(!models.has(src)){
      if(await Translator.availability(opts).catch(()=>null)!=='available')return fallback()
+     logFallback('chrome_ondevice')
      if(!models.has(src))models.set(src,Translator.create(opts).catch(e=>{models.delete(src);throw e}))
+   }else{
+     logFallback('chrome_ondevice')
    }
    let value
    try{value=await (await models.get(src)).translate(text)}catch{return fallback()}

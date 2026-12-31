@@ -76,11 +76,24 @@ function postOwnOrig(tn){
  for(const [n,orig,shown] of rec.changed)if(n===tn&&tn.data===shown)return orig
  return null
 }
+const LAYOUT_BLOCK_TAGS=new Set(['P','DIV','LI','BLOCKQUOTE','PRE','H1','H2','H3','H4','H5','H6','SECTION','ARTICLE','HEADER','FOOTER','ASIDE','MAIN','NAV','FIGURE','FIGCAPTION','DD','DT','TR'])
+function isBlockLayoutEl(el){
+ if(!el||el.nodeType!==1)return false
+ const tag=String(el.tagName||'').toUpperCase()
+ if(!LAYOUT_BLOCK_TAGS.has(tag))return false
+ if(tag==='DIV'||tag==='SECTION'||tag==='ARTICLE'||tag==='P'){
+   try{
+     const d=(el.style?.display||(el.isConnected&&typeof getComputedStyle==='function'?getComputedStyle(el).display:'')).toLowerCase()
+     if(d==='inline'||d==='inline-block'||d==='inline-flex'||d==='inline-grid'||d==='contents')return false
+   }catch{}
+ }
+ return true
+}
 function postText(el,values,useOrig=false){
  if(!el)return ''
  if(el.nodeType===1&&(isHiddenIgnoredEl(el)||isSocialTimeElement(el,el)))return ''
  const copy=el.cloneNode(true)
- const textMap=new Map(),toRemove=[]
+ const textMap=new Map(),toRemove=[],inlineCopies=new Set()
  const syncPair=(origNode,copyNode)=>{
    if(!origNode||!copyNode)return
    const origKids=origNode.childNodes,copyKids=copyNode.childNodes
@@ -97,6 +110,7 @@ function postText(el,values,useOrig=false){
        }
      }else if(oc.nodeType===1){
        if(isHiddenIgnoredEl(oc)||isSocialTimeElement(oc,el)){toRemove.push(cc);continue}
+       if(!isBlockLayoutEl(oc))inlineCopies.add(cc)
        syncPair(oc,cc)
      }else{
        toRemove.push(cc)
@@ -113,7 +127,7 @@ function postText(el,values,useOrig=false){
    }
  }
  for(const rm of toRemove)rm.remove()
- for(const block of copy.querySelectorAll('p,div,li,blockquote,h1,h2,h3,h4,h5,h6,section,article'))if(block.nextSibling)block.after('\n')
+ for(const block of copy.querySelectorAll('p,div,li,blockquote,h1,h2,h3,h4,h5,h6,section,article'))if(!inlineCopies.has(block)&&block.nextSibling)block.after('\n')
  for(const br of copy.querySelectorAll('br'))br.replaceWith('\n')
  for(const img of copy.querySelectorAll('img[alt]'))img.replaceWith(img.alt)
  // Prevent adjacent inline wrappers (e.g. GitHub nav spans) from gluing Latin words together
@@ -540,7 +554,6 @@ function appendPost(el,record,value){
  extra.style.cssText='display:block;margin-top:.45em;white-space:pre-line;overflow-wrap:anywhere;line-height:1.56;color:inherit'
  extra.textContent=formatted;record.extra=extra;el.append(extra)
 }
-const LAYOUT_BLOCK_TAGS=new Set(['P','DIV','LI','BLOCKQUOTE','PRE','H1','H2','H3','H4','H5','H6','SECTION','ARTICLE','HEADER','FOOTER','ASIDE','MAIN','NAV','FIGURE','FIGCAPTION','DD','DT','TR'])
 function breakSeparatorBetween(root,a,b){
  if(!root||!a||!b||a===b)return ''
  let seenA=false,brCount=0,blockBreak=false
@@ -552,12 +565,12 @@ function breakSeparatorBetween(root,a,b){
      const tag=String(node.tagName||'').toUpperCase()
      if(seenA){
        if(tag==='BR'){brCount++;return false}
-       if(LAYOUT_BLOCK_TAGS.has(tag))blockBreak=true
+       if(isBlockLayoutEl(node))blockBreak=true
      }
      if(node.childNodes){
        for(const ch of node.childNodes){if(walk(ch))return true}
      }
-     if(seenA&&node!==root&&LAYOUT_BLOCK_TAGS.has(tag))blockBreak=true
+     if(seenA&&node!==root&&isBlockLayoutEl(node))blockBreak=true
    }
    return false
  }
@@ -596,49 +609,176 @@ async function translateLayout(el,record,nodes,lang){
    retries.delete(el)
    return
  }
+ const PURE_EMOJI_RE=/^(?:\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic})*)+$/u
+ const hasNonEmojiProtected=()=>Boolean(el.querySelector('a,code,time,relative-time,local-time,[translate=no],.x-ctx,[data-testid="socialContext"]'))
+ function buildPackFromStreams(streams){
+   const parts=[],phMap=[],items=[]
+   for(const st of streams){
+     if(st.kind==='sep'){
+       if(parts.length){
+         const tailNl=(parts[parts.length-1].match(/\n+$/)||[''])[0].length
+         const need=st.nl-tailNl
+         if(need>0)parts.push('\n'.repeat(need))
+       }
+       continue
+     }
+     if(st.kind==='job'){
+       parts.push(st.lead+st.job.text+st.trail)
+       items.push({kind:'job',job:st.job,rIdx:st.rIdx,j:st.j})
+     }else if(st.kind==='ws'){
+       parts.push(st.tok)
+     }else if(st.kind==='ph'){
+       const ph=`[[${phMap.length}]]`
+       phMap.push({ph,tok:st.tok})
+       items.push({kind:'ph',ph,tok:st.tok,rIdx:st.rIdx,j:st.j})
+       parts.push(ph)
+     }
+   }
+   let text=parts.join('')
+   const edgePh=[]
+   // Peel pure leading/trailing emoji tokens out of text so models never drop a trailing [[0]] and trigger fallback.
+   let leadTok='',trailTok=''
+   while(items.length&&items[0].kind==='ph'&&PURE_EMOJI_RE.test(items[0].tok.trim())){
+     const it=items.shift()
+     const idx=text.indexOf(it.ph)
+     if(idx>=0&&!text.slice(0,idx).trim()){
+       leadTok+=text.slice(0,idx)+it.tok
+       text=text.slice(idx+it.ph.length)
+       edgePh.push(it.ph)
+     }else{items.unshift(it);break}
+   }
+   while(items.length&&items[items.length-1].kind==='ph'&&PURE_EMOJI_RE.test(items[items.length-1].tok.trim())){
+     const it=items.pop()
+     const idx=text.lastIndexOf(it.ph)
+     if(idx>=0&&!text.slice(idx+it.ph.length).trim()){
+       trailTok=it.tok+text.slice(idx+it.ph.length)+trailTok
+       text=text.slice(0,idx)
+       edgePh.push(it.ph)
+     }else{items.push(it);break}
+   }
+   const activePh=phMap.filter(p=>!edgePh.includes(p.ph))
+   const reindexedPh=[]
+   let cleanText=text.trim()
+   if(activePh.length){
+     const remap=new Map()
+     activePh.forEach((p,idx)=>{
+       const np=`[[${idx}]]`
+       remap.set(p.ph,np)
+       reindexedPh.push({ph:np,tok:p.tok})
+     })
+     for(const it of items)if(it.kind==='ph'&&remap.has(it.ph))it.ph=remap.get(it.ph)
+     cleanText=cleanText.replace(/\[\[\d+\]\]/g,m=>remap.get(m)||m)
+   }
+   return {text:cleanText,phMap:reindexedPh,items,leadTok,trailTok,rawText:parts.join('').trim()}
+ }
+ const allStreams=[]
+ let prevRowIdx=-1
+ for(let rIdx=0;rIdx<rows.length;rIdx++){
+   const row=rows[rIdx]
+   const rowStreams=[]
+   for(let j=0;j<row.length;j++){
+     const tok=row[j]
+     const job=jobs.find(x=>x._row===row&&x._at===j)
+     if(job){
+       rowStreams.push({kind:'job',job,rIdx,j,lead:tok.match(/^[ \t]*/)[0],trail:tok.match(/[ \t]*$/)[0]})
+     }else if(/^\r?\n$/.test(tok)){
+       const prev=rowStreams[rowStreams.length-1]
+       if(prev?.kind==='sep')prev.nl++
+       else rowStreams.push({kind:'sep',nl:1})
+     }else if(!tok){
+       continue
+     }else if(!tok.trim()){
+       rowStreams.push({kind:'ws',tok})
+     }else{
+       rowStreams.push({kind:'ph',tok,rIdx,j})
+     }
+   }
+   if(rowStreams.length){
+     if(prevRowIdx>=0&&allStreams.length){
+       const sep=breakSeparatorBetween(el,nodes[prevRowIdx],nodes[rIdx])
+       if(sep){
+         const prev=allStreams[allStreams.length-1]
+         if(prev?.kind==='sep')prev.nl=Math.max(prev.nl,sep.length)
+         else allStreams.push({kind:'sep',nl:sep.length})
+       }
+     }
+     for(const st of rowStreams){
+       const prev=allStreams[allStreams.length-1]
+       if(st.kind==='sep'&&prev?.kind==='sep')prev.nl+=st.nl
+       else allStreams.push(st)
+     }
+     prevRowIdx=rIdx
+   }
+ }
+ function applyPackToRows(pack,outText){
+   const activePh=pack.phMap
+   const positions=[]
+   let scan=0
+   for(const p of activePh){
+     const idx=outText.indexOf(p.ph,scan)
+     if(idx<0||outText.indexOf(p.ph,idx+p.ph.length)>=0)return false
+     positions.push({start:idx,end:idx+p.ph.length})
+     scan=idx+p.ph.length
+   }
+   const segs=[]
+   let pos=0
+   for(const p of positions){segs.push(outText.slice(pos,p.start));pos=p.end}
+   segs.push(outText.slice(pos))
+   const gaps=[]
+   let cur=[]
+   for(const it of pack.items){
+     if(it.kind==='ph'){gaps.push(cur);cur=[]}
+     else cur.push(it)
+   }
+   gaps.push(cur)
+   if(gaps.length!==segs.length)return false
+   // Check every non-empty text gap has a writable job slot before mutating rows.
+   for(let g=0;g<segs.length;g++){
+     const cleanSeg=segs[g].replace(/^\n+|\n+$/g,'')
+     if(!gaps[g].length&&/\p{L}/u.test(cleanSeg))return false
+   }
+   const written=new Set()
+   for(let g=0;g<segs.length;g++){
+     const gapJobs=gaps[g]
+     if(!gapJobs.length)continue
+     let seg=segs[g].replace(/^\n+|\n+$/g,'').replace(/([。！？!?.][ \t]*\n+)[，,、；;]+[ \t]*/g,'$1')
+     const prevPhEnd=g>0&&/[。！？!?.]\s*$/.test(activePh[g-1].tok)
+     if((prevPhEnd||/^\s*\n/.test(segs[g]))&&/^[，,、；;]/.test(seg)&&!/^[，,、；;]/.test(gapJobs[0].job.text))seg=seg.replace(/^[，,、；;]+\s*/,'')
+     if(gapJobs.length===1){
+       const {job}=gapJobs[0]
+       const raw=job._row[job._at]
+       const lead=raw.match(/^[ \t]*/)[0]
+       const trail=raw.match(/[ \t]*$/)[0]
+       job._row[job._at]=(lead&&!/^[ \t]/.test(seg)?lead:'')+seg.trim()+(trail&&!/[ \t]$/.test(seg)?trail:'')
+       written.add(job)
+       continue
+     }
+     const sameRow=gapJobs.every(x=>x.rIdx===gapJobs[0].rIdx)
+     if(sameRow){
+       const row=gapJobs[0].job._row
+       const lo=gapJobs[0].j,hi=gapJobs[gapJobs.length-1].j
+       for(let k=lo;k<=hi;k++)row[k]=k===lo?seg:''
+       gapJobs.forEach(x=>written.add(x.job))
+       continue
+     }
+     const parts=seg.split(/\n+/)
+     if(parts.length===gapJobs.length){
+       gapJobs.forEach((x,i)=>{x.job.put(parts[i].trim());written.add(x.job)})
+     }else{
+       gapJobs[0].job.put(seg.trim())
+       written.add(gapJobs[0].job)
+       for(let i=1;i<gapJobs.length;i++){gapJobs[i].job._row[gapJobs[i].j]='';written.add(gapJobs[i].job)}
+     }
+   }
+   return written
+ }
+ const filledJobs=new Set()
+ const wholePack=buildPackFromStreams(allStreams)
  // Round-11: whole-post placeholder batching! Prevents shattering a multi-line/emoji/fancy post into
  // 5-12 context-less fragments (which flooded queues & caused half-translated tweets like WIN->胜利).
  if(jobs.length>=2){
-   const joinedParts=[],phMap=[]
-   let totalLen=0,prevIdx=-1
-   for(let rIdx=0;rIdx<rows.length;rIdx++){
-     const row=rows[rIdx]
-     let seg=''
-     for(let j=0;j<row.length;j++){
-       const tok=row[j]
-       const job=jobs.find(x=>x._row===row&&x._at===j)
-       if(job){
-         const lead=tok.match(/^[ \t]*/)[0]
-         const trail=tok.match(/[ \t]*$/)[0]
-         seg+=lead+job.text+trail
-       }
-       else if(/^\r?\n$/.test(tok)){seg+='\n'}
-       else if(!tok.trim()){seg+=tok}
-       else{
-         const ph=`[[${phMap.length}]]`
-         phMap.push({ph,tok})
-         seg+=ph
-       }
-     }
-     if(seg){
-       if(prevIdx>=0&&joinedParts.length){
-         const sep=breakSeparatorBetween(el,nodes[prevIdx],nodes[rIdx])
-         if(sep){
-           const tailNl=(joinedParts[joinedParts.length-1].match(/\n+$/)||[''])[0].length
-           const headNl=(seg.match(/^\n+/)||[''])[0].length
-           const need=sep.length-tailNl-headNl
-           if(need>0){
-             joinedParts.push('\n'.repeat(need))
-             totalLen+=need
-           }
-         }
-       }
-       joinedParts.push(seg)
-       totalLen+=seg.length
-       prevIdx=rIdx
-     }
-   }
-   const wholeText=joinedParts.join('').trim()
+   const wholeText=wholePack.text
+   const phMap=wholePack.phMap
    if(wholeText&&wholeText.length<=340&&phMap.length<=12&&/\p{L}/u.test(wholeText.replace(/\[\[\d+\]\]|\p{Script=Han}/gu,''))){
      let sendWhole=wholeText
      const vocMap=[]
@@ -656,15 +796,37 @@ async function translateLayout(el,record,nodes,lang){
      if(r?.skippedBackground){if(socialState.get(el)===record)socialState.delete(el);retries.delete(el);return}
      if(isTerminalTranslationFailure(r)||r?.skippedMt){record.skipped=true;retries.delete(el);return}
      if(r?.value&&!r.error&&/\p{Script=Han}/u.test(r.value)){
-       let outVal=r.value.trim()
-       const allPhIntact=allPh.every(p=>outVal.includes(p.ph))
+       const rawOut=r.value.trim()
+       let vocOut=rawOut
+       const vocIntact=vocMap.every(p=>vocOut.includes(p.ph))
+       if(vocIntact){
+         for(const p of vocMap)vocOut=vocOut.replace(p.ph,()=>p.tok)
+       }
+       const allPhIntact=vocIntact&&phMap.every(p=>vocOut.includes(p.ph))
        if(allPhIntact){
-         for(const p of allPh)outVal=outVal.replace(p.ph,()=>p.tok)
+         let outVal=wholePack.leadTok+vocOut+wholePack.trailTok
+         for(const p of phMap)outVal=outVal.replace(p.ph,()=>p.tok)
          if(outVal.replace(/\s+/g,' ')===record.text.replace(/\s+/g,' ')){retries.delete(el);return}
          const srcNums=(record.text.match(/\d+(?:[.,]\d+)*/g)||[]).join('|')
          const outNums=(outVal.match(/\d+(?:[.,]\d+)*/g)||[]).join('|')
          const numsOk=!srcNums||(globalThis.dragonDisambig?.numbersEquivalent?globalThis.dragonDisambig.numbersEquivalent(record.text,outVal,{kind:'post'}):srcNums===outNums)||phMap.some(p=>/\d/.test(p.tok))
          if(numsOk){
+           const keepsNewlines=!outVal.includes('\n')||(typeof getComputedStyle==='function'&&el.isConnected&&/^pre/.test(getComputedStyle(el).whiteSpace||''))
+           if(!cfg.dual&&keepsNewlines){
+             const applied=applyPackToRows(wholePack,vocOut)
+             if(applied&&applied.size){renderRows();retries.delete(el);return}
+             if(!hasNonEmojiProtected()){
+               const safeNodes=nodes.filter(n=>!isEmbeddedSocialTimeNode(n,el))
+               if(safeNodes.length===nodes.length){
+                 const edits=[]
+                 safeNodes.forEach((n,idx)=>{const shown=idx===0?outVal:'';if(n.data!==shown)edits.push([n,n.data,shown])})
+                 record.changed=edits
+                 for(const [n,,shown] of edits)n.data=shown
+                 record.snapshot=nodes.map(n=>[n,n.data])
+                 retries.delete(el);return
+               }
+             }
+           }
            if(cfg.dual||el.querySelector('a,img,br,code,time,relative-time,local-time,[translate=no],p,div,li,blockquote,h1,h2,h3,h4,h5,h6,section,article,.x-ctx,[data-testid="socialContext"]')){
              appendPost(el,record,outVal)
            }else{
@@ -686,12 +848,66 @@ async function translateLayout(el,record,nodes,lang){
      }
      if(r?.noFrontendRetry===true){retries.delete(el);return}
    }
+   // Paragraph/logical-line placeholder batching for long posts (>340 chars / >12 placeholders) or whole-post miss.
+   // Splits on blank lines first and single newlines only if a paragraph exceeds 340 chars, keeping "I asked @Figma's agent" intact!
+   const splitStreamBySep=(streamList,minNl)=>{
+     const chunks=[];let cur=[]
+     for(const st of streamList){
+       if(st.kind==='sep'&&st.nl>=minNl){
+         if(cur.some(x=>x.kind==='job'))chunks.push(cur)
+         cur=[]
+       }else{
+         cur.push(st)
+       }
+     }
+     if(cur.some(x=>x.kind==='job'))chunks.push(cur)
+     return chunks
+   }
+   const groups=[]
+   for(const para of splitStreamBySep(allStreams,2)){
+     const pk=buildPackFromStreams(para)
+     if(pk.text.length<=340&&pk.phMap.length<=12){
+       groups.push(pk)
+     }else{
+       for(const line of splitStreamBySep(para,1)){
+         groups.push(buildPackFromStreams(line))
+       }
+     }
+   }
+   for(const pk of groups){
+     if(!valid()||terminalStop)break
+     const grpJobs=pk.items.filter(it=>it.kind==='job').map(it=>it.job)
+     if(!pk.phMap.length&&grpJobs.length<=1)continue
+     if(!pk.text||pk.text.length>340||pk.phMap.length>12||!/\p{L}/u.test(pk.text.replace(/\[\[\d+\]\]|\p{Script=Han}/gu,'')))continue
+     const reqGrpLang=(cfg.source&&cfg.source!=='auto')?cfg.source:scriptLanguage(pk.text)
+     const r=await send({op:'translate',kind:'post',postId:getPostId(el),traceId:nextTraceId('pp'),source:siteSource(),text:pk.text,lang:reqGrpLang,pageLangHint:lang,context:record.context||(shop?'商品或订阅的价格与服务说明，保留品牌和数字。':''),domainHint:domHint}).catch(()=>null)
+     if(!valid())return
+     if(r?.skippedBackground){terminalStop=true;if(socialState.get(el)===record)socialState.delete(el);retries.delete(el);return}
+     if(isTerminalTranslationFailure(r)||r?.skippedMt){continue}
+     if(r?.value&&!r.error&&/\p{Script=Han}/u.test(r.value)){
+       const grpOut=r.value.trim()
+       if(pk.phMap.every(p=>grpOut.includes(p.ph))){
+         const grpNumsOk=globalThis.dragonDisambig?.numbersEquivalent?globalThis.dragonDisambig.numbersEquivalent(pk.text,grpOut,{kind:'post'}):true
+         if(grpNumsOk){
+           const applied=applyPackToRows(pk,grpOut)
+           if(applied&&applied.size)for(const jb of applied)filledJobs.add(jb)
+         }
+       }
+     }
+   }
+   if(terminalStop){retries.delete(el);return}
+   if(filledJobs.size===jobs.length){
+     if(valid())renderRows()
+     retries.delete(el)
+     return
+   }
  }
  let cursor=0
- const wholeCtx=(record.context||record.text.replace(/\s+/g,' ').slice(0,140))
+ const wholeCtx=(record.context||(shop?'商品或订阅的价格与服务说明，保留品牌和数字。':''))
  async function next(){
    while(cursor<jobs.length&&valid()&&!terminalStop){
      const {text,put}=jobs[cursor++]
+     if(filledJobs.has(jobs[cursor-1]))continue
      if(!pendingLines.has(text))pendingLines.set(text,(async()=>{
        const parts=splitChunks(text,320)
        const out=[]

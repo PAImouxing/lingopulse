@@ -30,11 +30,29 @@ function srcType(url){
  if(url.startsWith('data:'))return 'data'
  try{const u=new URL(url,location.href);return (u.hostname==='127.0.0.1'||u.hostname==='localhost'||u.protocol==='file:')?'local':'network'}catch{return 'network'}
 }
+function isVideoPosterImg(img){
+ if(!img||img.nodeName!=='IMG')return false
+ if(img.closest('video,[data-testid="videoPlayer"],[data-testid="videoComponent"],[data-testid="gifPlayer"],[data-testid="videoContainer"],.html5-video-player,.video-js,.plyr,.bpx-player-container'))return true
+ const ir=img.getBoundingClientRect?.()
+ let cur=img.parentElement
+ for(let d=0;d<3&&cur;d++,cur=cur.parentElement){
+   const tag=cur.tagName
+   if(tag==='ARTICLE'||tag==='MAIN'||tag==='BODY'||tag==='HTML'||tag==='SECTION')break
+   if(cur.matches?.('[data-testid="tweet"],[data-testid="cellInnerDiv"]'))break
+   if(cur.querySelector?.('video,[data-testid="videoPlayer"],[data-testid="videoComponent"],[data-testid="gifPlayer"]')){
+     const cr=cur.getBoundingClientRect?.()
+     const photos=cur.querySelectorAll?.('[data-testid="tweetPhoto"]').length||0
+     if(photos<=1||!ir||!cr||(cr.width<=ir.width*1.35&&cr.height<=ir.height*1.35))return true
+   }
+ }
+ return false
+}
 function rejectReasonFor(img){
  const r=img.getBoundingClientRect()
  if(!img.complete||!img.naturalWidth)return 'not_loaded'
  if(r.width<144||r.height<58)return `css_too_small:${Math.round(r.width)}x${Math.round(r.height)}`
  if(img.naturalWidth<220||img.naturalHeight<85)return `nat_too_small:${img.naturalWidth}x${img.naturalHeight}`
+ if(isVideoPosterImg(img))return 'video_poster'
  if(img.closest('button,[role=button][aria-haspopup],.avatar,[class*=avatar i],[class*=emoji i],[class*=badge i],[data-testid*=avatar i],[data-dragon]')||/\b(avatar|badge|favicon|emoji|icon|emote)\b/i.test(img.className+' '+img.alt))return 'ui_protected'
  return null
 }
@@ -118,6 +136,7 @@ function releaseEntry(img,entry,removeCss=false){
  }
 }
 function isUiProtectedImg(img){
+ if(isVideoPosterImg(img))return true
  return !!img.closest('button,[role=button][aria-haspopup],.avatar,[class*=avatar i],[class*=emoji i],[class*=badge i],[data-testid*=avatar i],[data-dragon]')||/\b(avatar|badge|favicon|emoji|icon|emote)\b/i.test((img.className||'')+' '+(img.alt||''))
 }
 function isHiddenOpacityImg(img){
@@ -126,7 +145,7 @@ function isHiddenOpacityImg(img){
    if(cs.display==='none'||cs.visibility==='hidden')return true
    const op=parseFloat(cs.opacity)
    if(!(op<0.05))return false
-   if(img.closest('[data-testid="tweetPhoto"]'))return false
+   if(img.closest('[data-testid="tweetPhoto"]')&&!isVideoPosterImg(img))return false
    const parent=img.parentElement
    if(parent&&/url\(/i.test(getComputedStyle(parent).backgroundImage||''))return false
    const prev=img.previousElementSibling
@@ -238,6 +257,7 @@ function draw(img){
 function eligible(img){
  const r=img.getBoundingClientRect()
  if(r.width<144||r.height<58||img.naturalWidth<220||img.naturalHeight<85)return false
+ if(isVideoPosterImg(img))return false
  return !img.closest('button,[role=button][aria-haspopup],.avatar,[class*=avatar i],[class*=emoji i],[class*=badge i],[data-testid*=avatar i],[data-dragon]')&&!/\b(avatar|badge|favicon|emoji|icon|emote)\b/i.test(img.className+' '+img.alt)
 }
 function pickBestSrc(img){
