@@ -940,18 +940,22 @@
       }
       if (ctx && DOMAIN_CUES[0][1].test(ctx)) {
         res.domain = 'software_ai';
-        if (/\bshipped\b/i.test(raw) && !/sorry|wait/i.test(raw)) {
+        if (/\b(?:shipped|shipping)\b/i.test(raw) && !/sorry|wait/i.test(raw)) {
           res.rewrite = 'source_anchored';
-          res.text = raw.replace(/\bshipped\b/gi, 'released');
+          res.text = raw
+            .replace(/\bshipped\b/gi, m => m[0] === 'S' ? 'Released' : 'released')
+            .replace(/\bshipping\b/gi, m => m[0] === 'S' ? 'Releasing' : 'releasing');
         }
         res.hint = [res.hint, '软件研发语境：ship/shipped=上线/发布'].filter(Boolean).join('；');
         return res;
       }
       if (DOMAIN_CUES[0][1].test(combined) && !/\b(?:warehouse|parcel|courier|dhl|fedex|ups|freight|fulfillment|free\s+shipping|shipping\s+(?:fee|cost|address|label))\b/i.test(combined)) {
         res.domain = 'software_ai';
-        if (/\bshipped\b/i.test(raw) && !/sorry|wait/i.test(raw)) {
+        if (/\b(?:shipped|shipping)\b/i.test(raw) && !/sorry|wait/i.test(raw)) {
           res.rewrite = 'source_anchored';
-          res.text = raw.replace(/\bshipped\b/gi, 'released');
+          res.text = raw
+            .replace(/\bshipped\b/gi, m => m[0] === 'S' ? 'Released' : 'released')
+            .replace(/\bshipping\b/gi, m => m[0] === 'S' ? 'Releasing' : 'releasing');
         }
         res.hint = [res.hint, '软件研发语境：ship/shipped=上线/发布'].filter(Boolean).join('；');
         return res;

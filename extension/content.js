@@ -1038,7 +1038,7 @@ async function translateBlock(el){
      const part=chunks[ci]
      const chunkTid=chunks.length===1?tid:nextTraceId('blk')
      inFlightTraces.add(chunkTid)
-     const prevCtx=ci>0?chunks[ci-1].replace(/\[\[\d+\]\]/g,'').slice(-120).trim():baseCtx
+     const prevCtx=baseCtx
      const reqChunkLang=(cfg.source&&cfg.source!=='auto')?cfg.source:scriptLanguage(part)
      let r
      try{

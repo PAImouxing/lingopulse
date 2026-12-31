@@ -2000,7 +2000,7 @@ class IsolatedLlamaServer:
                     if rem < 0.15:
                         self._set_last_stats(retry_count=total_retries, stop_type="", id_slot=last_slot, stream=False, fallback_reason="budget_exhausted")
                         return "", round(total_ms, 1), False
-                    ctx_c = _trim_context_on_boundaries(re.sub(r"\[\[\d+\]\]", "", chunks[idx_c - 1]), 120, from_end=True) if idx_c > 0 else context
+                    ctx_c = context
                     zh_c, ms_c, ok_c = self.translate(
                         ch, image=image, context=ctx_c, timeout=rem, kind=kind, emotion=emotion,
                         _retry_offset=0, slot_id_override=slot_id_override, deadline_mono=eff_deadline,
@@ -2035,7 +2035,15 @@ class IsolatedLlamaServer:
                     stream=False,
                     fallback_reason="",
                 )
-                return " ".join(outs), round(total_ms, 1), True
+                joined = ""
+                for part_zh in outs:
+                    if not joined:
+                        joined = part_zh
+                    elif joined[-1] in "。！？；：、，":
+                        joined += part_zh
+                    else:
+                        joined += " " + part_zh
+                return joined, round(total_ms, 1), True
         clipped = raw_stripped
         if cancel_handle is not None and cancel_handle.is_cancelled():
             self._set_last_stats(retry_count=_retry_offset, stop_type="cancelled", id_slot=slot_id_override, stream=False, fallback_reason="cancelled")
@@ -2221,12 +2229,24 @@ class IsolatedLlamaServer:
                     if rem < 0.15:
                         self._set_last_stats(retry_count=total_retries, stop_type="", id_slot=last_slot, stream=True, fallback_reason="budget_exhausted")
                         return "", round(total_ms, 1), False
-                    ctx_c = _trim_context_on_boundaries(re.sub(r"\[\[\d+\]\]", "", chunks[idx_c - 1]), 120, from_end=True) if idx_c > 0 else context
-                    prefix_zh = " ".join(outs)
+                    ctx_c = context
+                    prefix_zh = ""
+                    for part_zh in outs:
+                        if not prefix_zh:
+                            prefix_zh = part_zh
+                        elif prefix_zh[-1] in "。！？；：、，":
+                            prefix_zh += part_zh
+                        else:
+                            prefix_zh += " " + part_zh
 
                     def _chunk_partial(p_zh: str, _pref: str = prefix_zh) -> None:
                         if on_partial:
-                            on_partial((_pref + " " + p_zh).strip() if _pref else p_zh)
+                            if not _pref:
+                                on_partial(p_zh)
+                            elif _pref[-1] in "。！？；：、，":
+                                on_partial((_pref + p_zh).strip())
+                            else:
+                                on_partial((_pref + " " + p_zh).strip())
 
                     zh_c, ms_c, ok_c = self.translate_stream(
                         ch, image=image, context=ctx_c, timeout=rem,
@@ -2265,7 +2285,15 @@ class IsolatedLlamaServer:
                     stream=True,
                     fallback_reason="",
                 )
-                return " ".join(outs), round(total_ms, 1), True
+                joined = ""
+                for part_zh in outs:
+                    if not joined:
+                        joined = part_zh
+                    elif joined[-1] in "。！？；：、，":
+                        joined += part_zh
+                    else:
+                        joined += " " + part_zh
+                return joined, round(total_ms, 1), True
         clipped = raw_stripped
         if cancel_handle is not None and cancel_handle.is_cancelled():
             self._set_last_stats(retry_count=_retry_offset, stop_type="cancelled", id_slot=slot_id_override, stream=True, fallback_reason="cancelled")
